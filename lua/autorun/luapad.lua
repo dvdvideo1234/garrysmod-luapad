@@ -23,7 +23,7 @@ local GLOB_CONFIG = {
   ADDONN = {"Luapad", "luapad"}, -- Generic addon name used for messages and hashes
   DATADR = {"data/", "luapad/"}, -- General data directory used in the entire application
   SAVTAB = {"settings/", "saved_tabs.txt"}, -- Saved tabs configuration from stream info
-  SAVTNS = {"Name", "Path", "Term", "Icon", "Teme", "Font", "Tabs", "Tabi", "Wrap"}, -- Tab configuration
+  SAVTNS = {"Name", "Path", "Term", "Icon", "Teme", "Font", "Tabs", "Tabi", "Wrap", "Gwid"},
   SYNTAX = {"settings/", "%s_syntax_globals.txt"}, -- Syntax global entries file
   THMDEF = {"themes/", "default"}, -- Default theme configuration
   VALDFS = {"[%/\\:%*%?\"<>|]", "^([^%.]+)"}, -- File system name validation
@@ -46,7 +46,7 @@ local VAR_ADM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_adminonly",  1, GLOB_CONFI
 local VAR_EDT = CreateConVar(GLOB_CONFIG.ADDONN[2].."_endataorg",  1, GLOB_CONFIG.RFLAGS, "File operation in the whole data folder", 0, 1)
 
 -- These are the client specific configurations
-local VAR_GTW = CreateConVar(GLOB_CONFIG.ADDONN[2].."_gutterwin",   4, GLOB_CONFIG.CFLAGS, "Tab key inserts a real tab instead of spaces", 4, 10)
+local VAR_GTW = CreateConVar(GLOB_CONFIG.ADDONN[2].."_gutterwin",   4, GLOB_CONFIG.CFLAGS, "This stores the inner panel gutter width", 4, 10)
 local VAR_TBI = CreateConVar(GLOB_CONFIG.ADDONN[2].."_tabinsert",   0, GLOB_CONFIG.CFLAGS, "Tab key inserts a real tab instead of spaces", 0, 1)
 local VAR_TBS = CreateConVar(GLOB_CONFIG.ADDONN[2].."_tabchsize",   2, GLOB_CONFIG.CFLAGS, "How many characters the tab uses when displayed", 1, 8)
 local VAR_SPR = CreateConVar(GLOB_CONFIG.ADDONN[2].."_shwprgrph",   0, GLOB_CONFIG.CFLAGS, "Show whitespace and paragraph characters", 0, 1)
@@ -61,8 +61,8 @@ local VAR_THM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_themename","XX", GLOB_CONF
  * fA > Callback receiving the text area and its stream info
 ]]
 local function luapadApplyAllTabs(fA, tS)
-  local pSheet = luapad.PropertySheet
-  if(not IsValid(pSheet)) then return end
+  local pS = luapad.PropertySheet
+  if(not IsValid(pS)) then return end
   local tI = pS:GetItems()
   for iD = 1, #tI do
     local tP = tI[iD] -- Index the tab
@@ -70,6 +70,14 @@ local function luapadApplyAllTabs(fA, tS)
     if(IsValid(pT)) then fA(pT) end
   end
 end
+
+cvars.RemoveChangeCallback(VAR_WRP:GetName(), "luapad_guttersize")
+cvars.AddChangeCallback(VAR_WRP:GetName(), function(sN, vO, vN)
+  luapadApplyAllTabs(function(pText)
+    pText:SetGutterWidth(vN)
+    pText:GetStreamInfo().Gwid = pText:GetGutterWidth()
+  end)
+end, "luapad_guttersize")
 
 cvars.RemoveChangeCallback(VAR_TBS:GetName(), "luapad_tabsize")
 cvars.AddChangeCallback(VAR_TBS:GetName(), function(sN, vO, vN)
@@ -350,6 +358,13 @@ function luapad.GetInvertColor(vC, bP)
   end
 end
 
+-- Client only. Draws an already formatted colored line in the chat
+local function luapadSetChatDraw(sKey, sMsg)
+  local cBas = COLOR_STATUS["COMS_CL"]
+  local cDrw = COLOR_STATUS[sKey] or color_white
+  chat.AddText(cBas, "["..GLOB_CONFIG.ADDONN[1].."] ", cDrw, sMsg)
+end
+
 --[[
  * The path provided is always relative to the game folder
 ]]
@@ -363,18 +378,22 @@ local function canOperateIn(sPath)
   end; return false
 end
 
-local function canUserAccess(pUser)
-  if not IsValid(pUser) then
-    return false
-  elseif VAR_ADM:GetBool() then
+--[[
+ * Checks if the user can use the addon
+ * pUser  > The player to be checked
+ * bAdmin > Require admin rights even when the adminonly convar is off
+]]
+local function canUserAccess(pUser, bAdmin)
+  if(not IsValid(pUser)) then return false end
+  if(bAdmin or VAR_ADM:GetBool()) then
     local bA = (pUser:IsAdmin() or pUser:IsSuperAdmin())
-    if not bA then
-      pUser:ChatPrint("Sorry "..pUser:Nick()..", only admins can use "..GLOB_CONFIG.ADDONN[1]..".")
+    if(not bA) then -- Check the inforced admin access
+      local sN, sA = pUser:Nick(), GLOB_CONFIG.ADDONN[1]
+      luapad.SetChat(pUser, "[%s] Sorry %s, only admins can make this action!", "COMS_ER", sA, sN)
     end
     return bA
-  else
-    return true
   end
+  return true
 end
 
 local function canUserAcceptStream(ply, index)
@@ -449,6 +468,30 @@ function luapad.SetConsole(sFmt, sKey, ...)
   cTmc.b, cTmc.a = cDrw.b, cDrw.a
 
   MsgC(cTmc, sFmt:format(getString(...)).."\n")
+end
+
+--[[
+ * Global shared function to show a colored message in the chat
+ * Works from both realms. Same arguments as luapad.SetConsole()
+ * pUser > The player to receive the message (ignored on the client)
+ * sFmt  > Message format. All substitutions are strings
+ * sKey  > Color key from the status table
+ * ...   > The values that match the format string
+]]
+function luapad.SetChat(pUser, sFmt, sKey, ...)
+  if(not sKey) then return end
+  local cDrw = COLOR_STATUS[sKey]
+  if(not cDrw) then return end
+  local sMsg = tostring(sFmt):format(getString(...))
+  if(SERVER) then
+    if(not IsValid(pUser)) then return end
+    net.Start(GLOB_CONFIG.ADDONN[2]..".ChatText")
+    net.WriteString(sKey)
+    net.WriteString(sMsg)
+    net.Send(pUser)
+  else
+    luapadSetChatDraw(sKey, sMsg)
+  end
 end
 
 function luapad.genSyntaxGlobals()
@@ -606,6 +649,7 @@ luapad.genSyntaxGlobals() -- Generate server-side globals
 
 if (SERVER) then
   util.AddNetworkString(GLOB_CONFIG.ADDONN[2]..".Upload")
+  util.AddNetworkString(GLOB_CONFIG.ADDONN[2]..".ChatText")
   util.AddNetworkString(GLOB_CONFIG.ADDONN[2]..".UploadClient")
   util.AddNetworkString(GLOB_CONFIG.ADDONN[2]..".BroadcastUsers")
   util.AddNetworkString(GLOB_CONFIG.ADDONN[2]..".StatusCallback")
@@ -630,6 +674,11 @@ if (SERVER) then
   if(file.Exists(GLOB_CONFIG.DATADR[2].."about.txt", "DATA")) then
     resource.AddSingleFile(table.concat(GLOB_CONFIG.DATADR).."about.txt")
   end
+
+  net.Receive(GLOB_CONFIG.ADDONN[2]..".ChatText",
+    function()
+      luapadSetChatDraw(net.ReadString(), net.ReadString())
+    end)
 
   net.Receive(GLOB_CONFIG.ADDONN[2]..".Upload",
     function(len, ply)
@@ -1248,6 +1297,7 @@ function luapad.Toggle()
   luapad.AddToolbarItem("Refresh / Refresh menu", "page_refresh"    , luapad.RefreshTabActive, luapad.OpenRefreshMenu)
   luapad.AddToolbarItem("Close / Close menu"    , "page_delete"     , luapad.CloseTabActive  , luapad.OpenCloseMenu)
   luapad.AddToolbarSpacer()
+  luapad.AddToolbarItem("Settings user / Settings admin", "cog", luapad.OpenSettingsUser, luapad.OpenSettingsAdmin)
   luapad.AddToolbarItem("Change font / Font menu", "style", luapad.SetFontEntry, luapad.OpenFontMenu)
   luapad.AddToolbarItem("Apply theme / Theme menu", "folder_palette", luapad.SetThemeEntry, luapad.OpenThemeMenu)
   luapad.AddToolbarItem("Load tabs / Save tabs"   , "briefcase" , luapad.LoadTabs, luapad.SaveTabs)
@@ -1563,17 +1613,17 @@ local function luapadAttachSettingMenu(pMenu, vTre)
   if(not IsValid(pMenu)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  local pA = pT:GetTextArea()
+  local pA, pO = pT:GetTextArea()
   if(not IsValid(pA)) then return end
   -- Trim trailing or leading spaces
-  local pO = pMenu:AddOption("Trim spaces", function()
+  pO = pMenu:AddOption("Trim spaces", function()
     local bSe = input.IsKeyDown(KEY_LSHIFT)
     local bSr = input.IsKeyDown(KEY_RSHIFT)
     pA:TrimSpaces(bSe or bSr)
   end)
   pO:SetImage(luapad.ToIcon("textfield_rename"))
   pO:SetTooltip("Trims trailing spaces. Hold Shift to trim the leading spaces")
-  local pO = pMenu:AddOption("Adjust gutter", function()
+  pO = pMenu:AddOption("Adjust gutter", function()
     local iG = pA:GetGutterWidth()
     local bSe = input.IsKeyDown(KEY_LSHIFT)
     local bSr = input.IsKeyDown(KEY_RSHIFT)
@@ -2231,7 +2281,7 @@ end
  * icon > The icon being displayed on the tab node
  * them > The theme being used for this specific tab
 ]]
-function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wrap)
+function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wrap, gwid)
   if(SERVER) then return end
 
   local sNam = (luapad.IsHere(name) and tostring(name or "") or GLOB_CONFIG.FMNAME:format(0))
@@ -2247,6 +2297,7 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
   if(luapad.IsHere(tabi)) then bTab = tobool(tabi) else bTab = (bTab or VAR_TBI:GetBool()) end
   local bWrp = VAR_WRP:GetBool() -- A saved "false" must not fall back to the user setting
   if(luapad.IsHere(wrap)) then bWrp = tobool(wrap) end
+  if(luapad.IsHere(gwid)) then iGuw = tonumber(gwid) or VAR_GTW:GetInt() end
 
   local pSheet = luapad.PropertySheet
   if(not IsValid(pSheet)) then return end
@@ -2261,7 +2312,7 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
   pText:SetFontInfo(iFon)
   pText:SetTabInsert(bTab)
   pText:SetWordWrap(bWrp)
-  pText:SetGutterWidth(VAR_GTW:GetInt())
+  pText:SetGutterWidth(iGuw)
   pText:SetShowParagraph(VAR_SPR:GetBool())
   pText[GLOB_CONFIG.STORKY] = {}
 
@@ -2284,6 +2335,7 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
   tSor.Tabs = pText:GetTabSize()  -- The tab size used when opening a file
   tSor.Tabi = pText:GetTabInsert() -- Whether the tab key inserts a real tab
   tSor.Wrap = pText:GetWordWrap() -- Whether long lines are wrapped
+  tSor.Gwid = pText:GetGutterWidth() -- Line numbers gutter width
 
   -- Configure the export values. Remove storage delimiter
   for sN, sS in pairs(tSor) do
@@ -2427,6 +2479,63 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
   luapad.SetThemeEntry(pTab, sTem)
 
   return pTab
+end
+
+function luapad.OpenSettingsUser()
+  local user, name = LocalPlayer(), "User settings"
+  if(SERVER) then return end
+  local pFrame = vgui.Create("DFrame")
+  if(not IsValid(pFrame)) then return end
+  local nX, nY = gui.MousePos()
+  local nW, nH = 320, 400
+  local sW, sH = ScrW(), ScrH()
+  pFrame:SetTitle(GLOB_CONFIG.ADDONN[1].." - "..name)
+  pFrame:SetSize(nW, nH)
+  pFrame:SetPos(math.Clamp(nX, 0, sW - nW), math.Clamp(nY, 0, sH - nH))
+  pFrame:SetDeleteOnClose(true)
+  pFrame:MakePopup()
+
+  local pForm = vgui.Create("DForm", pFrame)
+  if(not IsValid(pForm)) then return end
+  pForm.Header:SetVisible(false)
+  pForm.Header:SetTall(0) -- Wipe out the form header
+  pForm:DockPadding(2,2,2,2)
+  pForm:Dock(FILL)
+  pForm:Help("These settings are stored on your client only.")
+  -- The range comes from the convar itself, so the numbers are not duplicated
+  pForm:CheckBox("Insert real tabs"    , VAR_TBI:GetName())
+  pForm:CheckBox("Show paragraph view" , VAR_SPR:GetName())
+  pForm:CheckBox("Word wrap enabled"   , VAR_WRP:GetName())
+  pForm:TextEntry("User global theme"  , VAR_THM:GetName())
+  pForm:NumSlider("Tab display size"   , VAR_TBS:GetName(), VAR_TBS:GetMin(), VAR_TBS:GetMax(), 0)
+  pForm:NumSlider("Gutter width count" , VAR_GTW:GetName(), VAR_GTW:GetMin(), VAR_GTW:GetMax(), 0)
+  pForm:NumSlider("Max untitled files" , VAR_MXF:GetName(), VAR_MXF:GetMin(), VAR_MXF:GetMax(), 0)
+  pForm:NumSlider("Status message time", VAR_STM:GetName(), VAR_STM:GetMin(), VAR_STM:GetMax(), 2)
+  pForm:NumSlider("Default font size"  , VAR_FSZ:GetName(), VAR_FSZ:GetMin(), VAR_FSZ:GetMax(), 0)
+  pForm:InvalidateChildren(true)
+  pForm:InvalidateLayout()
+end
+
+function luapad.OpenSettingsAdmin()
+  local user, name = LocalPlayer(), "Admin settings"
+  if(SERVER or not canUserAccess(user, true)) then return end
+  local pFrame = vgui.Create("DFrame")
+  if(not IsValid(pFrame)) then return end
+  local nX, nY = gui.MousePos()
+  local nW, nH = 320, 320
+  local sW, sH = ScrW(), ScrH()
+  pFrame:SetTitle(GLOB_CONFIG.ADDONN[1].." - "..name)
+  pFrame:SetSize(nW, nH)
+  pFrame:SetPos(math.Clamp(nX, 0, sW - nW), math.Clamp(nY, 0, sH - nH))
+  pFrame:SetDeleteOnClose(true)
+  pFrame:MakePopup()
+
+  local pForm = vgui.Create("DForm", pFrame)
+  if(not IsValid(pForm)) then return end
+  pForm:DockPadding(2,2,2,2)
+  pForm:Dock(FILL)
+
+  --- Convar setting calls here
 end
 
 function luapad.OpenExecuteMenu()
