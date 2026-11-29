@@ -56,59 +56,64 @@ local VAR_STM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_statmsgtm",   1, GLOB_CONF
 local VAR_FSZ = CreateConVar(GLOB_CONFIG.ADDONN[2].."_fontisize",   2, GLOB_CONFIG.CFLAGS, "Default font size when argument is not here", 0, 6)
 local VAR_THM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_themename","XX", GLOB_CONFIG.CFLAGS, "Syntax highlighting theme being used")
 
---[[
- * Applies a setting on the text area of every opened tab
- * fA > Callback receiving the text area and its stream info
-]]
-local function luapadApplyAllTabs(fA, tS)
-  local pS = luapad.PropertySheet
-  if(not IsValid(pS)) then return end
-  local tI = pS:GetItems()
-  for iD = 1, #tI do
-    local tP = tI[iD] -- Index the tab
-    local pT = tP.Tab:GetTextArea()
-    if(IsValid(pT)) then fA(pT) end
+if(CLIENT) then
+  --[[
+   * Applies a setting on the text area of every opened tab
+   * fA > Callback receiving the text area and its stream info
+  ]]
+  local function luapadApplyAllTabs(fA)
+    local pS = luapad.PropertySheet
+    print("luapadApplyAllTabs-0", pS)
+    if(not IsValid(pS)) then return end
+    local tI = pS:GetItems()
+    for iD = 1, #tI do
+      local tP = tI[iD] -- Index the tab
+      local pA = tP.Tab:GetTextArea()
+      print("luapadApplyAllTabs-1", IsValid(pA), iD)
+      if(IsValid(pA)) then fA(pA) end
+    end
   end
+
+  cvars.RemoveChangeCallback(VAR_GTW:GetName(), VAR_GTW:GetName().."_new")
+  cvars.AddChangeCallback(VAR_GTW:GetName(), function(sN, vO, vN)
+    luapadApplyAllTabs(function(pText)
+      print("VAR_GTW", sN, vO, vN)
+      pText:SetGutterWidth(vN)
+      pText:GetStreamInfo().Gwid = pText:GetGutterWidth()
+    end)
+  end, VAR_GTW:GetName().."_new")
+
+  cvars.RemoveChangeCallback(VAR_TBS:GetName(), VAR_TBS:GetName().."_new")
+  cvars.AddChangeCallback(VAR_TBS:GetName(), function(sN, vO, vN)
+    luapadApplyAllTabs(function(pText)
+      pText:SetTabSize(vN)
+      pText:GetStreamInfo().Tabs = pText:GetTabSize()
+    end)
+  end, VAR_TBS:GetName().."_new")
+
+  cvars.RemoveChangeCallback(VAR_TBI:GetName(), VAR_TBI:GetName().."_new")
+  cvars.AddChangeCallback(VAR_TBI:GetName(), function(sN, vO, vN)
+    luapadApplyAllTabs(function(pText)
+      pText:SetTabInsert(tobool(vN))
+      pText:GetStreamInfo().Tabi = pText:GetTabInsert()
+    end)
+  end, VAR_TBI:GetName().."_new")
+
+  cvars.RemoveChangeCallback(VAR_SPR:GetName(), VAR_SPR:GetName().."_new")
+  cvars.AddChangeCallback(VAR_SPR:GetName(), function(sN, vO, vN)
+    luapadApplyAllTabs(function(pText)
+      pText:SetShowParagraph(tobool(vN))
+    end)
+  end, VAR_SPR:GetName().."_new")
+
+  cvars.RemoveChangeCallback(VAR_WRP:GetName(), VAR_WRP:GetName().."_new")
+  cvars.AddChangeCallback(VAR_WRP:GetName(), function(sN, vO, vN)
+    luapadApplyAllTabs(function(pText)
+      pText:SetWordWrap(tobool(vN))
+      pText:GetStreamInfo().Wrap = pText:GetWordWrap()
+    end)
+  end, VAR_WRP:GetName().."_new")
 end
-
-cvars.RemoveChangeCallback(VAR_WRP:GetName(), "luapad_guttersize")
-cvars.AddChangeCallback(VAR_WRP:GetName(), function(sN, vO, vN)
-  luapadApplyAllTabs(function(pText)
-    pText:SetGutterWidth(vN)
-    pText:GetStreamInfo().Gwid = pText:GetGutterWidth()
-  end)
-end, "luapad_guttersize")
-
-cvars.RemoveChangeCallback(VAR_TBS:GetName(), "luapad_tabsize")
-cvars.AddChangeCallback(VAR_TBS:GetName(), function(sN, vO, vN)
-  luapadApplyAllTabs(function(pText)
-    pText:SetTabSize(vN)
-    pText:GetStreamInfo().Tabs = pText:GetTabSize()
-  end)
-end, "luapad_tabsize")
-
-cvars.RemoveChangeCallback(VAR_TBI:GetName(), "luapad_tabinsert")
-cvars.AddChangeCallback(VAR_TBI:GetName(), function(sN, vO, vN)
-  luapadApplyAllTabs(function(pText)
-    pText:SetTabInsert(tobool(vN))
-    pText:GetStreamInfo().Tabi = pText:GetTabInsert()
-  end)
-end, "luapad_tabinsert")
-
-cvars.RemoveChangeCallback(VAR_SPR:GetName(), "luapad_showparagraph")
-cvars.AddChangeCallback(VAR_SPR:GetName(), function(sN, vO, vN)
-  luapadApplyAllTabs(function(pText)
-    pText:SetShowParagraph(tobool(vN))
-  end)
-end, "luapad_showparagraph")
-
-cvars.RemoveChangeCallback(VAR_WRP:GetName(), "luapad_wordwrap")
-cvars.AddChangeCallback(VAR_WRP:GetName(), function(sN, vO, vN)
-  luapadApplyAllTabs(function(pText)
-    pText:SetWordWrap(tobool(vN))
-    pText:GetStreamInfo().Wrap = pText:GetWordWrap()
-  end)
-end, "luapad_wordwrap")
 
 local COLOR_STATUS = {
   ["#TEMCO#"] = Color(  0,   0,   0,   0),
@@ -1156,12 +1161,26 @@ function luapad.Toggle()
   luapad.Frame:SetVisible(true)
   luapad.Frame:ShowCloseButton(true)
   luapad.Frame:SetIcon(luapad.ToIcon("application_osx_terminal"))
-
+  function luapad.Frame:CloseChildren()
+    -- Remove the open settings for user
+    if(IsValid(luapad.UserSetting)) then
+      luapad.UserSetting:Close()
+    end
+    -- Remove the open settings for admin
+    if(IsValid(luapad.AdminSetting)) then
+      luapad.AdminSetting:Close()
+    end
+  end
+  -- Confugure debug mode panel close
   if(luapad.debugmode) then
     luapad.Frame:SetDeleteOnClose(true)
+    function luapad.Frame:OnClose()
+      self:SetVisible(false)
+      self:CloseChildren()
+      luapad.SaveTabs()
+    end
   else
     luapad.Frame:SetDeleteOnClose(false)
-
     function luapad.Frame:OnClose()
       self:SetVisible(true)
       luapad.Toggle()
@@ -2484,8 +2503,17 @@ end
 function luapad.OpenSettingsUser()
   local user, name = LocalPlayer(), "User settings"
   if(SERVER) then return end
-  local pFrame = vgui.Create("DFrame")
+  if(IsValid(luapad.UserSetting)) then
+    luapad.UserSetting:Remove()
+    luapad.UserSetting = nil
+  end
+  luapad.UserSetting = vgui.Create("DFrame")
+  local pFrame = luapad.UserSetting
   if(not IsValid(pFrame)) then return end
+  function pFrame:OnClose()
+    self:Remove()
+    luapad.UserSetting = nil
+  end
   local nX, nY = gui.MousePos()
   local nW, nH = 320, 400
   local sW, sH = ScrW(), ScrH()
@@ -2493,27 +2521,33 @@ function luapad.OpenSettingsUser()
   pFrame:SetSize(nW, nH)
   pFrame:SetPos(math.Clamp(nX, 0, sW - nW), math.Clamp(nY, 0, sH - nH))
   pFrame:SetDeleteOnClose(true)
-  pFrame:MakePopup()
-
   local pForm = vgui.Create("DForm", pFrame)
   if(not IsValid(pForm)) then return end
+  pForm:SetHeaderHeight(0)
   pForm.Header:SetVisible(false)
   pForm.Header:SetTall(0) -- Wipe out the form header
-  pForm:DockPadding(2,2,2,2)
-  pForm:Dock(FILL)
+  pForm:DockPadding(0, 0, 0, 0)
+  pForm:DockMargin(0, 0, 0, 0)
   pForm:Help("These settings are stored on your client only.")
+  pForm:DockPadding(10, 0, 10, 0)
+  pForm:InvalidateLayout(true)
+  pForm:InvalidateChildren(true)
+  pForm:Dock(FILL)
+
   -- The range comes from the convar itself, so the numbers are not duplicated
   pForm:CheckBox("Insert real tabs"    , VAR_TBI:GetName())
   pForm:CheckBox("Show paragraph view" , VAR_SPR:GetName())
   pForm:CheckBox("Word wrap enabled"   , VAR_WRP:GetName())
-  pForm:TextEntry("User global theme"  , VAR_THM:GetName())
+  pForm:TextEntry("Panels global theme", VAR_THM:GetName())
   pForm:NumSlider("Tab display size"   , VAR_TBS:GetName(), VAR_TBS:GetMin(), VAR_TBS:GetMax(), 0)
   pForm:NumSlider("Gutter width count" , VAR_GTW:GetName(), VAR_GTW:GetMin(), VAR_GTW:GetMax(), 0)
   pForm:NumSlider("Max untitled files" , VAR_MXF:GetName(), VAR_MXF:GetMin(), VAR_MXF:GetMax(), 0)
   pForm:NumSlider("Status message time", VAR_STM:GetName(), VAR_STM:GetMin(), VAR_STM:GetMax(), 2)
   pForm:NumSlider("Default font size"  , VAR_FSZ:GetName(), VAR_FSZ:GetMin(), VAR_FSZ:GetMax(), 0)
-  pForm:InvalidateChildren(true)
-  pForm:InvalidateLayout()
+  -- Update internal
+  --pForm:InvalidateChildren(true)
+  --pForm:InvalidateLayout(true)
+  pFrame:MakePopup()
 end
 
 function luapad.OpenSettingsAdmin()
