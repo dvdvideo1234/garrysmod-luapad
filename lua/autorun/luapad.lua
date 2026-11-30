@@ -58,7 +58,15 @@ if(CLIENT) then
   VAR_STM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_statmsgtm",   1, GLOB_CONFIG.CFLAGS, "Status messages time visible fraction delta", 0, 10)
   VAR_FSZ = CreateConVar(GLOB_CONFIG.ADDONN[2].."_fontisize",   2, GLOB_CONFIG.CFLAGS, "Default font size when argument is not here", 0, 6)
   VAR_THM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_themename","XX", GLOB_CONFIG.CFLAGS, "Syntax highlighting theme being used")
-  GLOB_CONFIG.VARUSR = {VAR_GTW, VAR_TBI, VAR_TBS, VAR_SPR, VAR_WRP, VAR_MXF, VAR_STM, VAR_FSZ, VAR_THM}
+  GLOB_CONFIG.VARUSR = {
+    {VAR_GTW, "GetInt"   , function(pT, pA, vV) pA:SetGutterWidth(vV)  ; pA:GetStreamInfo().Gwid = pA:GetGutterWidth()   end},
+    {VAR_TBI, "GetBool"  , function(pT, pA, vV) pA:SetTabInsert(vV)    ; pA:GetStreamInfo().Tabi = pA:GetTabInsert()     end},
+    {VAR_TBS, "GetInt"   , function(pT, pA, vV) pA:SetTabSize(vV)      ; pA:GetStreamInfo().Tabs = pA:GetTabSize()       end},
+    {VAR_SPR, "GetBool"  , function(pT, pA, vV) pA:SetShowParagraph(vV); pA:GetStreamInfo().Shpg = pA:GetShowParagraph() end},
+    {VAR_WRP, "GetBool"  , function(pT, pA, vV) pA:SetWordWrap(vV)     ; pA:GetStreamInfo().Wrap = pA:GetWordWrap()      end},
+    {VAR_FSZ, "GetInt"   , function(pT, pA, vV) pA:SetFontInfo(vV)     ; pA:GetStreamInfo().Font = pA:GetFontInfo()      end},
+    {VAR_THM, "GetString", function(pT, pA, vV) luapad.SetThemeEntry(pT, vV) end}
+  }
 end
 
 local COLOR_STATUS = {
@@ -2475,10 +2483,8 @@ local function luapadSetCheckBox(pForm, sText, vaRef, fAct)
   pI:SetTall(30)
   pI:SetConVar(vaRef:GetName())
   pI:SetTooltip(vaRef:GetHelpText())
-  if(fAct) then
-    function pI:OnChange(vV)
-      luapadApplyTabs(fAct, vV)
-    end
+  if(isfunction(fAct)) then
+    function pI:OnChange(vV) fAct(vV) end
   end
   return pI
 end
@@ -2502,17 +2508,15 @@ local function luapadSetTextEntry(pForm, sText, vaRef, fAct)
   if(not IsValid(pE)) then pForm:Remove() return end
   pE:SetConVar(vaRef:GetName())
   pE:SetTooltip(vaRef:GetHelpText())
-  -- Adgust the text entry width
+  -- Adjust the text entry width
   pI.PerformLayout = function(self, nW, nH)
     pL:SetPos(0, 0)
     pL:SetSize(wL, nH)
     pE:SetPos(wL + nG, 0)
     pE:SetSize((nW - wL - nG), nH)
   end
-  if(fAct) then
-    function pE:OnEnter()
-      luapadApplyTabs(fAct, self:GetText())
-    end
+  if(isfunction(fAct)) then
+    function pE:OnEnter() fAct(self:GetText()) end
   end
   return pE, pL, pI
 end
@@ -2530,10 +2534,8 @@ local function luapadSetNumSlider(pForm, sText, vaRef, nDec, fAct)
   pS:SetConVar(vaRef:GetName())
   pS:SetTooltip(vaRef:GetHelpText())
   pS.Label:SetTooltip(vaRef:GetHelpText())
-  if(fAct) then
-    function pS:OnValueChanged(vV)
-      luapadApplyTabs(fAct, vV)
-    end
+  if(isfunction(fAct)) then
+    function pS:OnValueChanged(vV) fAct(vV) end
   end; return pS
 end
 
@@ -2543,7 +2545,9 @@ local function luapadSetButton(pForm, sText, fAct)
   pB:Dock(TOP)
   pB:SetTall(30)
   pB:SetText(sText)
-  function pB:DoClick() fAct() end
+  if(isfunction(fAct)) then
+    function pB:DoClick() fAct() end
+  end
   return pB
 end
 
@@ -2572,48 +2576,70 @@ function luapad.OpenSettingsUser()
   pFrame:SetPos(math.Clamp(nX, 0, sW - nW), math.Clamp(nY, 0, sH - nH))
   pFrame:SetDeleteOnClose(true)
   -- The range comes from the convar itself, so the numbers are not duplicated
-  pItem = luapadSetCheckBox(pFrame, "Insert real tabs"    , VAR_TBI,
-    function(pT, pA, vV) pA:SetTabInsert(vV)
-      pA:GetStreamInfo().Tabi = pA:GetTabInsert()
-    end)
+  pItem = luapadSetCheckBox(pFrame, "Insert real tabs", VAR_TBI)
   if(not IsValid(pItem)) then pFrame:Close() end
-  pItem = luapadSetCheckBox(pFrame, "Show paragraph view" , VAR_SPR,
-    function(pT, pA, vV) pA:SetShowParagraph(vV)
-      pA:GetStreamInfo().Shpg = pA:GetShowParagraph()
-    end)
+  pItem = luapadSetCheckBox(pFrame, "Show paragraph view" , VAR_SPR)
   if(not IsValid(pItem)) then pFrame:Close() end
-  pItem = luapadSetCheckBox(pFrame, "Word wrap enabled"   , VAR_WRP,
-    function(pT, pA, vV) pA:SetWordWrap(vV)
-      pA:GetStreamInfo().Wrap = pA:GetWordWrap()
-    end)
+  pItem = luapadSetCheckBox(pFrame, "Word wrap enabled"   , VAR_WRP)
   if(not IsValid(pItem)) then pFrame:Close() end
-  pItem = luapadSetTextEntry(pFrame, "Panels global theme", VAR_THM,
-    function(pT, pA, vV)
-      luapad.SetThemeEntry(pT, vV)
-    end)
+  pItem = luapadSetTextEntry(pFrame, "Panels global theme", VAR_THM)
   if(not IsValid(pItem)) then pFrame:Close() end
-  pItem = luapadSetNumSlider(pFrame, "Tab display size"   , VAR_TBS, 0,
-    function(pT, pA, vV) pA:SetTabSize(vV)
-      pA:GetStreamInfo().Tabs = pA:GetTabSize()
-    end)
+  pItem = luapadSetNumSlider(pFrame, "Tab display size"   , VAR_TBS, 0)
   if(not IsValid(pItem)) then pFrame:Close() end
-  pItem = luapadSetNumSlider(pFrame, "Gutter width count" , VAR_GTW, 0,
-    function(pT, pA, vV) pA:SetGutterWidth(vV)
-      pA:GetStreamInfo().Gwid = pA:GetGutterWidth()
-    end)
-  pItem = luapadSetNumSlider(pFrame, "Global font size"  , VAR_FSZ, 0,
-    function(pT, pA, vV) pA:SetFontInfo(vV)
-      pA:GetStreamInfo().Font = pA:GetFontInfo()
-    end)
+  pItem = luapadSetNumSlider(pFrame, "Gutter width count" , VAR_GTW, 0)
+  if(not IsValid(pItem)) then pFrame:Close() end
+  pItem = luapadSetNumSlider(pFrame, "Global font size"   , VAR_FSZ, 0)
   if(not IsValid(pItem)) then pFrame:Close() end
   pItem = luapadSetNumSlider(pFrame, "Max untitled files" , VAR_MXF, 0)
   if(not IsValid(pItem)) then pFrame:Close() end
   pItem = luapadSetNumSlider(pFrame, "Status message time", VAR_STM, 2)
   if(not IsValid(pItem)) then pFrame:Close() end
+  -- Apply the current configuration setting on the active tab
+  pItem = luapadSetButton(pFrame, "Apply on active tab",
+    function() local tC = GLOB_CONFIG.VARUSR
+      local pS = luapad.PropertySheet; if(not IsValid(pS)) then
+        luapad.SetStatus("Sheet panel missing! (open a file first)", "STAT_WR"); return end
+      local pT = pS:GetActiveTab(); if(not IsValid(pT)) then
+        luapad.SetStatus("Active tab missing! (open a file first)", "STAT_WR"); return end
+      local pA = pT:GetTextArea(); if(not IsValid(pA)) then
+        luapad.SetStatus("Text area missing! (open a file first)", "STAT_WR"); return end
+      for iD = 1, #tC do
+        local tV = tC[iD]
+        local vO, vM, vF = tV[1], tV[2], tV[3]
+        if(isstring(vM) and isfunction(vF)) then
+          local bB, oR = pcall(vO[vM], vO); if(not bS) then
+            luapad.SetStatus("Convar [%s] method [%s] error: %s!", "STAT_ER", iD, vM, oR); return end
+          local bS, oR = pcall(fA, pT, pA, oR); if(not bS) then
+            luapad.SetStatus("Action [%s] update [%s] error: %s!", "STAT_ER", iD, vM, oR); return end
+        end
+      end
+    end)
+  if(not IsValid(pItem)) then pFrame:Close() end
+  -- Apply the current configuration setting on all tabs
+  pItem = luapadSetButton(pFrame, "Apply on active tab",
+    function() local tC = GLOB_CONFIG.VARUSR
+      local pS = luapad.PropertySheet; if(not IsValid(pS)) then
+        luapad.SetStatus("Sheet panel missing! (open a file first)", "STAT_WR"); return end
+      local pT = pS:GetActiveTab(); if(not IsValid(pT)) then
+        luapad.SetStatus("Active tab missing! (open a file first)", "STAT_WR"); return end
+      local pA = pT:GetTextArea(); if(not IsValid(pA)) then
+        luapad.SetStatus("Text area missing! (open a file first)", "STAT_WR"); return end
+      for iD = 1, #tC do
+        local tV = tC[iD]
+        local vO, vM, vF = tV[1], tV[2], tV[3]
+        if(isstring(vM) and isfunction(vF)) then
+          local bB, oR = pcall(vO[vM], vO); if(not bS) then
+            luapad.SetStatus("Convar [%s] method [%s] error: %s!", "STAT_ER", iD, vM, oR); return end
+          local bS, oR = pcall(fA, pT, pA, oR); if(not bS) then
+            luapad.SetStatus("Action [%s] update [%s] error: %s!", "STAT_ER", iD, vM, oR); return end
+        end
+      end
+    end)
+  if(not IsValid(pItem)) then pFrame:Close() end
   -- Reset all the values to the defaults
-  pItem = luapadSetButton(pFrame, "Apply defaults",
-    function() local tV = GLOB_CONFIG.VARUSR
-      for iD = 1, #tV do local vV = tV[iD] vV:Revert() end
+  pItem = luapadSetButton(pFrame, "Revert setting values",
+    function() local tC = GLOB_CONFIG.VARUSR
+      for iD = 1, #tC do local tV = tC[iD]; tV[1]:Revert() end
     end)
   if(not IsValid(pItem)) then pFrame:Close() end
   pFrame:InvalidateLayout(true)
@@ -2692,9 +2718,8 @@ end
  * Apply a theme on a tab via the console variable
  * vTre > Tab index to update the theme for
  * sTem > Theme source to use. Defaults to convar
- * bEqu > Equalize this tab theme across all tabs
 ]]
-function luapad.SetThemeEntry(vTre, sTem, bEqu)
+function luapad.SetThemeEntry(vTre, sTem)
   if(SERVER) then return end
   local pS = luapad.PropertySheet
   if(not IsValid(pS)) then return end
@@ -2723,9 +2748,6 @@ function luapad.SetThemeEntry(vTre, sTem, bEqu)
   if(bI) then pText:SetThemeInvert() end
   -- Save theme in the stream info
   pT:GetStreamInfo().Teme = sD
-  if(bEqu) then
-    luapad.EqualizeThemeTab(pT)
-  end
 end
 
 --[[

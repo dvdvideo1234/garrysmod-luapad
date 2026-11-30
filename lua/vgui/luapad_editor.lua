@@ -211,8 +211,9 @@ function PANEL:Init()
 
   self.LastClick = 0
   self:SetTabSize(4)
-  self:SetTabInsert(false)
   self:SetGutterWidth(4)
+  self:SetWordWrap(false)
+  self:SetTabInsert(false)
   self:SetShowParagraph(false)
   self:SetThemeDefault()
 end
