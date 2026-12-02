@@ -41,10 +41,9 @@ local GLOB_CONFIG = {
 }
 
 -- They can still do cs lua if you don't have 'sv_allowcslua 0'!!!
-local VAR_ARN = CreateConVar(GLOB_CONFIG.ADDONN[2].."_autorenew", 14, GLOB_CONFIG.RFLAGS, "File grace period for auto renew in days", 0, 1000)
 local VAR_ADM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_adminonly",  1, GLOB_CONFIG.RFLAGS, "Makes the luapad addon admin usable only", 0, 1)
 local VAR_EDT = CreateConVar(GLOB_CONFIG.ADDONN[2].."_endataorg",  1, GLOB_CONFIG.RFLAGS, "File operation in the whole data folder", 0, 1)
-GLOB_CONFIG.VARADM = {VAR_ARN, VAR_ADM, VAR_EDT}
+local VAR_ARN = CreateConVar(GLOB_CONFIG.ADDONN[2].."_autorenew", 14, GLOB_CONFIG.RFLAGS, "File grace period for auto renew in days", 0, 1000)
 
 -- These are the client specific configurations
 local VAR_GTW, VAR_TBI, VAR_TBS, VAR_SPR, VAR_WRP, VAR_MXF, VAR_STM, VAR_FSZ, VAR_THM
@@ -340,15 +339,17 @@ end
 --[[
  * Checks if the user can use the addon
  * pUser  > The player to be checked
- * bSudo > Require admin rights even when the adminonly convar is off
+ * bSudo > Require admin rights even when the admin-only convar is off
+ * bImsg > Let the caller handle the message. Ignore sending to the chat
 ]]
-local function canUserAccess(pUser, bSudo)
+local function canUserAccess(pUser, bSudo, bImsg)
   if(not IsValid(pUser)) then return false end
+  if(game.SinglePlayer()) then return true end
   if(bSudo or VAR_ADM:GetBool()) then
     local bA = (pUser:IsAdmin() or pUser:IsSuperAdmin())
-    if(not bA) then -- Check the inforced admin access
+    if(not (bA or bImsg)) then -- Check the enforced admin access and print message
       local sN, sA = pUser:Nick(), GLOB_CONFIG.ADDONN[1]
-      luapad.SetChat(pUser, "[%s] Sorry %s, only admins can make this action!", "COMS_ER", sA, sN)
+      luapad.SetChat(pUser, "[%s] Sorry %s, only admins can take this action!", "COMS_ER", sA, sN)
     end
     return bA
   end
@@ -2539,14 +2540,17 @@ local function luapadSetNumSlider(pForm, sText, vaRef, nDec, fAct)
   end; return pS
 end
 
-local function luapadSetButton(pForm, sText, fAct)
+local function luapadSetButton(pForm, sText, fAcL, fAcR)
   local pB = vgui.Create("DButton", pForm)
   if(not IsValid(pB)) then pForm:Remove() return end
   pB:Dock(TOP)
   pB:SetTall(30)
   pB:SetText(sText)
-  if(isfunction(fAct)) then
-    function pB:DoClick() fAct() end
+  if(isfunction(fAcL)) then
+    function pB:DoClick() fAcL() end
+  end
+  if(isfunction(fAcR)) then
+    function pB:DoRightClick() fAcR() end
   end
   return pB
 end
@@ -2594,46 +2598,34 @@ function luapad.OpenSettingsUser()
   if(not IsValid(pItem)) then pFrame:Close() end
   pItem = luapadSetNumSlider(pFrame, "Status message time", VAR_STM, 2)
   if(not IsValid(pItem)) then pFrame:Close() end
-  -- Apply the current configuration setting on the active tab
-  pItem = luapadSetButton(pFrame, "Apply on active tab",
-    function() local tC = GLOB_CONFIG.VARUSR
-      local pS = luapad.PropertySheet; if(not IsValid(pS)) then
-        luapad.SetStatus("Sheet panel missing! (open a file first)", "STAT_WR"); return end
-      local pT = pS:GetActiveTab(); if(not IsValid(pT)) then
-        luapad.SetStatus("Active tab missing! (open a file first)", "STAT_WR"); return end
-      local pA = pT:GetTextArea(); if(not IsValid(pA)) then
-        luapad.SetStatus("Text area missing! (open a file first)", "STAT_WR"); return end
-      for iD = 1, #tC do
-        local tV = tC[iD]
-        local vO, vM, vF = tV[1], tV[2], tV[3]
-        if(isstring(vM) and isfunction(vF)) then
-          local bB, oR = pcall(vO[vM], vO); if(not bS) then
-            luapad.SetStatus("Convar [%s] method [%s] error: %s!", "STAT_ER", iD, vM, oR); return end
-          local bS, oR = pcall(fA, pT, pA, oR); if(not bS) then
-            luapad.SetStatus("Action [%s] update [%s] error: %s!", "STAT_ER", iD, vM, oR); return end
-        end
+  -- Apply the current configuration setting on one tab
+  local function applySingleUnit(vTre)
+    local tC = GLOB_CONFIG.VARUSR
+    local pS = luapad.PropertySheet; if(not IsValid(pS)) then
+      luapad.SetChat("Sheet panel missing! (open a file first)", "STAT_WR"); return false end
+    local pT = pS:GetTabSwitch(vTre); if(not IsValid(pT)) then
+      luapad.SetStatus("Active tab missing! (open a file first)", "STAT_WR"); return false end
+    local pA = pT:GetTextArea(); if(not IsValid(pA)) then
+      luapad.SetStatus("Text area missing! (open a file first)", "STAT_WR"); return false end
+    for iD = 1, #tC do local tV = tC[iD]
+      local vO, vM, vF = tV[1], tV[2], tV[3]
+      if(isstring(vM) and isfunction(vF)) then
+        local bB, oR = pcall(vO[vM], vO); if(not bS) then
+          luapad.SetStatus("Convar [%s] method [%s] error: %s!", "STAT_ER", iD, vM, oR); return false end
+        local bS, oR = pcall(fA, pT, pA, oR); if(not bS) then
+          luapad.SetStatus("Action [%s] update [%s] error: %s!", "STAT_ER", iD, vM, oR); return false end
       end
-    end)
-  if(not IsValid(pItem)) then pFrame:Close() end
+    end
+  end
   -- Apply the current configuration setting on all tabs
-  pItem = luapadSetButton(pFrame, "Apply on active tab",
-    function() local tC = GLOB_CONFIG.VARUSR
+  pItem = luapadSetButton(pFrame, "Update active tab / Update all tabs", applySingleUnit,
+    function() -- Apply on all tabs just loops on the property sheet
       local pS = luapad.PropertySheet; if(not IsValid(pS)) then
-        luapad.SetStatus("Sheet panel missing! (open a file first)", "STAT_WR"); return end
-      local pT = pS:GetActiveTab(); if(not IsValid(pT)) then
-        luapad.SetStatus("Active tab missing! (open a file first)", "STAT_WR"); return end
-      local pA = pT:GetTextArea(); if(not IsValid(pA)) then
-        luapad.SetStatus("Text area missing! (open a file first)", "STAT_WR"); return end
-      for iD = 1, #tC do
-        local tV = tC[iD]
-        local vO, vM, vF = tV[1], tV[2], tV[3]
-        if(isstring(vM) and isfunction(vF)) then
-          local bB, oR = pcall(vO[vM], vO); if(not bS) then
-            luapad.SetStatus("Convar [%s] method [%s] error: %s!", "STAT_ER", iD, vM, oR); return end
-          local bS, oR = pcall(fA, pT, pA, oR); if(not bS) then
-            luapad.SetStatus("Action [%s] update [%s] error: %s!", "STAT_ER", iD, vM, oR); return end
-        end
-      end
+        luapad.SetChat("Sheet panel missing! (open a file first)", "STAT_WR"); return end
+      if(not canUserAccess(user, true, true)) then
+        luapad.SetStatus("Panel access denied! (are you an admin)", "STAT_WR"); return end
+      local tI = pS:GetItems()
+      for iD = 1, #tI do if(not applySingleUnit(tI[iD].Tab)) then return end end
     end)
   if(not IsValid(pItem)) then pFrame:Close() end
   -- Reset all the values to the defaults
@@ -2652,25 +2644,40 @@ function luapad.OpenSettingsUser()
 end
 
 function luapad.OpenSettingsAdmin()
-  local user, name = LocalPlayer(), "Admin settings"
-  if(SERVER or not canUserAccess(user, true)) then return end
-  local pFrame = vgui.Create("DFrame")
+  local user = LocalPlayer()
+  if(SERVER) then return end
+  if(IsValid(luapad.UserSetting)) then
+    luapad.UserSetting:Remove()
+    luapad.UserSetting = nil
+  end
+  luapad.UserSetting = vgui.Create("DFrame")
+  local pFrame = luapad.UserSetting
   if(not IsValid(pFrame)) then return end
+  function pFrame:OnClose()
+    self:Remove()
+    luapad.UserSetting = nil
+  end
+  local pItem = nil
   local nX, nY = gui.MousePos()
-  local nW, nH = 320, 320
+  local nW, nH = 320, 400
   local sW, sH = ScrW(), ScrH()
-  pFrame:SetTitle(GLOB_CONFIG.ADDONN[1].." - "..name)
+  pFrame:SetTitle(GLOB_CONFIG.ADDONN[1].." - Admin settings")
   pFrame:SetSize(nW, nH)
+  pFrame:SetIcon(luapad.ToIcon("user_suit"))
+  pFrame:DockPadding(10,30,10,10)
   pFrame:SetPos(math.Clamp(nX, 0, sW - nW), math.Clamp(nY, 0, sH - nH))
   pFrame:SetDeleteOnClose(true)
+
+
+
+
+  pFrame:InvalidateLayout(true)
+  pFrame:InvalidateChildren(true)
+  local iX, iY = pItem:GetPos()
+  local iW, iH = pItem:GetSize()
+  local nL, nT, nR, nB = pFrame:GetDockPadding()
+  pFrame:SetSize(nW, iY + iH + nB)
   pFrame:MakePopup()
-
-  local pForm = vgui.Create("DForm", pFrame)
-  if(not IsValid(pForm)) then return end
-  pForm:DockPadding(2,2,2,2)
-  pForm:Dock(FILL)
-
-  --- Convar setting calls here
 end
 
 function luapad.OpenExecuteMenu()
