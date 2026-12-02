@@ -1164,7 +1164,7 @@ function luapad.Toggle()
   luapad.Frame:SetVisible(true)
   luapad.Frame:ShowCloseButton(true)
   luapad.Frame:SetIcon(luapad.ToIcon("application_osx_terminal"))
-  function luapad.Frame:CloseChildren()
+  function luapad.Frame:CloseSettings()
     -- Remove the open settings for user
     if(IsValid(luapad.UserSetting)) then
       luapad.UserSetting:Close()
@@ -1179,13 +1179,14 @@ function luapad.Toggle()
     luapad.Frame:SetDeleteOnClose(true)
     function luapad.Frame:OnClose()
       self:SetVisible(false)
-      self:CloseChildren()
+      self:CloseSettings()
       luapad.SaveTabs()
     end
   else
     luapad.Frame:SetDeleteOnClose(false)
     function luapad.Frame:OnClose()
       self:SetVisible(true)
+      self:CloseSettings()
       luapad.Toggle()
       luapad.SaveTabs()
     end -- Thanks Microosoft -SparkZ
