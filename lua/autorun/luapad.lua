@@ -2272,7 +2272,7 @@ end
  * tabs > Setup the opened file tab symbol size
  * tabi > Should the tab key insert actual tabs
  * wrap > Wrap the text to the next virtual line
- * gwid > Gutter width  when not provided uses global
+ * gwid > Gutter width when not provided uses global
  * shpg > Show paragraph forced when adding the tab
 ]]
 function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wrap, gwid, shpg)
@@ -3072,7 +3072,6 @@ function luapad.NewTab(cont, path)
 
   if(bB) then
     local pA = pS:GetActiveTab()
-    local tS = IsValid(pA) and pA:GetStreamInfo() or {}
     local nF = VAR_MXF:GetInt()
     local sF = GLOB_CONFIG.FMNAME
     local sO = sB .. sF
@@ -3090,8 +3089,13 @@ function luapad.NewTab(cont, path)
     end
 
     if(iF) then -- Index is present open the file
-      luapad.AddTab(sF:format(iF), sCon, oB, nil, nil, tS.Teme, tS.Font)
-      luapad.SetStatus("Open in [%s] the next name available!", "STAT_OK", oB)
+      if(IsValid(pA)) then local tS = pA:GetStreamInfo()
+        luapad.AddTab(sF:format(iF), sCon, oB, nil, nil, tS.Teme, tS.Font, tS.Tabs)
+        luapad.SetStatus("Open in [%s] the next name available! (active visuals)", "STAT_OK", oB)
+      else
+        luapad.AddTab(sF:format(iF), sCon, oB)
+        luapad.SetStatus("Open in [%s] the next name available! (default visuals)", "STAT_OK", oB)
+      end
     else -- Rise a status bar message
       luapad.SetStatus("There are more than [%s] files in [%s] origin! (clean the folder)", "STAT_ER", nF, oB)
     end
@@ -3112,10 +3116,7 @@ function luapad.NewTabActive()
   local aT = pS:GetActiveTab()
   if(not IsValid(aT)) then return end
 
-  local tS = aT:GetStreamInfo()
-  if(not (tS and tS.Path)) then return end
-
-  luapad.NewTab(nil, tS.Path)
+  luapad.NewTab(nil, aT:GetStreamInfo().Path)
 end
 
 --[[
