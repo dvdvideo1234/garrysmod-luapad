@@ -35,7 +35,6 @@ local GLOB_CONFIG = {
   STORKY = "gmod_luapad",    -- Dedicated tab panel key to store stream info
   PRESND = "ambient/water/drip%d.wav", -- Sound format played on button press
   DATFMT = "%Y-%m-%d %H:%M:%S", -- Date and time general format
-  SRCHFM = "%s: Found routine [%s] in %s!", -- Debug search messages
   CFLAGS = bit.bor(FCVAR_ARCHIVE, FCVAR_PRINTABLEONLY, FCVAR_USERINFO),
   RFLAGS = bit.bor(FCVAR_ARCHIVE, FCVAR_PRINTABLEONLY, FCVAR_REPLICATED, FCVAR_NOTIFY)
 }
@@ -985,40 +984,6 @@ function luapad.GetPath(sOrg)
   end
   -- Return the normalized path and flag
   return fP, sP.."/", oP.."/"
-end
-
-function luapad.CheckGlobal(func, last)
-  if (luapad._sG[func] ~= nil) then
-    local sN = FMSYNTAX_HILIGHT.N
-    if (luapad.debugmode) then
-      local sF = GLOB_CONFIG.SRCHFM
-      local sA = GLOB_CONFIG.ADDONN[1]
-      luapad.SetConsole(sF, "STAT_OK", sA, func, sN)
-    end
-    return luapad._sG[func]
-  end
-  if(last and istable(last)) then
-    local tL, sN = last.Src, last.Nam
-    if(tL and istable(tL) and tL[func]) then
-      if (luapad.debugmode) then
-        local sF = GLOB_CONFIG.SRCHFM
-        local sA = GLOB_CONFIG.ADDONN[1]
-        local nN = tostring(sN or "_LAST_")
-        luapad.SetConsole(sF, "STAT_OK", sA, func, nN)
-      end
-      return tL[func]
-    end
-  end
-  if (_G[func] ~= nil) then
-    if (luapad.debugmode) then
-      local sF = GLOB_CONFIG.SRCHFM
-      local sA = GLOB_CONFIG.ADDONN[1]
-      luapad.SetConsole(sF, "STAT_OK", sA, func, "_G")
-    end
-    return _G[func]
-  end
-
-  return false
 end
 
 function luapad.Clear()
