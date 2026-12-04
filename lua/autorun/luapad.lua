@@ -259,11 +259,11 @@ end
  * oU > Played being checked
  * bS > Force checking for super-admin
 ]]
-function luapadIsAdmin(oU, bS)
+local function luapadIsAdmin(oU, bS)
   if(not IsValid(oU)) then return false end
   if(not oU:IsPlayer()) then return false end
   if(bS) then return oU:IsSuperAdmin() end
-  return bS:IsAdmin()
+  return oU:IsAdmin()
 end
 
 --[[
@@ -490,7 +490,7 @@ end
 --[[
  Generates a Lua based syntax highlighting file
 ]]
-function luapadSetSyntaxGlobals()
+local function luapadSetSyntaxGlobals()
   -- Generate a syntax highlighting configuration file based on the instance
   local tB, tS = GLOB_CONFIG.DATADR, GLOB_CONFIG.SYNTAX
   if(not file.IsDir(tB[2]..tS[1], "DATA")) then file.CreateDir(tB[2]..tS[1]) end
@@ -2719,13 +2719,14 @@ function luapad.OpenSettingsUser()
   function pFrame:OnClose()
     if(IsValid(self)) then
       local sP, tA = self:GetStreamInfo()
-      if(sP and not table.IsEmpty(tA)) then
+      if(sP and not table.IsEmpty(tA)) then local sC, sP = unpack(tA)
         luapad.SetStatus(language.GetPhrase(sP:format("no_item")), "STAT_ER", sC, sP)
       end
     end
     self:Remove(); luapad.UserSetting = nil
   end
   pFrame:SetTitle(language.GetPhrase("luapad.settings.user.title"):format(GLOB_CONFIG.ADDONN[1]))
+  pFrame:SetStreamInfo()
   pFrame:SetSize(nW, nH)
   pFrame:SetIcon(luapad.ToIcon("user"))
   pFrame:DockPadding(10,30,10,10)
@@ -2852,13 +2853,14 @@ function luapad.OpenSettingsAdmin()
   function pFrame:OnClose()
     if(IsValid(self)) then
       local sP, tA = self:GetStreamInfo()
-      if(sP and not table.IsEmpty(tA)) then
+      if(sP and not table.IsEmpty(tA)) then local sC, sP = unpack(tA)
         luapad.SetStatus(language.GetPhrase(sP:format("no_item")), "STAT_ER", sC, sP)
       end
     end
     self:Remove(); luapad.AdminSetting = nil
   end
   pFrame:SetTitle(language.GetPhrase("luapad.settings.admin.title"):format(GLOB_CONFIG.ADDONN[1]))
+  pFrame:SetStreamInfo()
   pFrame:SetSize(nW, nH)
   pFrame:SetIcon(luapad.ToIcon("user_suit"))
   pFrame:DockPadding(10,30,10,10)
@@ -3013,16 +3015,21 @@ end
 
 --[[
  * Saves the current tab theme to a file
+ * vTre > The tab to save the theme for (def active)
+ * sN   > A custom name for our theme
+ * bOvr > Force overwrite flag
 ]]
-function luapad.SaveThemeFile(vTre, sN)
+function luapad.SaveThemeFile(vTre, sN, bOvr)
   if(SERVER) then return end
   local pS = luapad.PropertySheet
   if(not IsValid(pS)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
+  local pA = pT:GetTextArea()
+  if(not IsValid(pA)) then return end
   local tD = GLOB_CONFIG.THMDEF
   local tV = GLOB_CONFIG.VALDFS
-  local sN, bN = tostring(sN or tD[2]), true
+  local sN = tostring(sN or tD[2])
   if(not luapad.IsHere(sN)) then
     luapad.SetStatus(language.GetPhrase("luapad.name.missing"), "STAT_ER", sN)
     return
@@ -3043,58 +3050,39 @@ function luapad.SaveThemeFile(vTre, sN)
   -- If the theme directory is missing, create it
   if(not file.IsDir(sB, "DATA")) then file.CreateDir(sB) end
   -- If the file already exists prompt to replace while validating user input
-  if(file.Exists(sB..sF, "DATA")) then bN = false -- Name is not yet validate
+  if(bOvr or not file.Exists(sB..sF, "DATA")) then
+    -- Open the file so the theme can be extracted
+    local fO = file.Open(sB..sF, "wb", "DATA")
+    if(not fO) then -- The file open attempt has failed
+      luapad.SetStatus(language.GetPhrase("luapad.theme.open_fail"), "STAT_WR", oB, sF)
+      return -- Exit the routine end report the status
+    end
+    local tK = pA:GetThemeKeys()
+    local tO = {1, 2, 3, 4, 5, 6}
+    local sEx = GLOB_CONFIG.DELIMS.I
+    local tH = pA:GetTable().Highlight
+    for iK = 1, #tK do -- Highlight keys
+      local sK = tK[iK] -- Process a key
+      if(tH[sK]) then tO[1] = sK -- Exists
+        local vC, bB = tH[sK][1], tH[sK][2]
+        tO[2], tO[3], tO[4], tO[5] = vC:Unpack()
+        tO[6] = (bB and "V" or "X") -- Bold
+        fO:Write(table.concat(tO, sEx)); fO:Write("\n")
+      end
+    end; fO:Flush(); fO:Close()
+    luapad.SetStatus(language.GetPhrase("luapad.theme.save_ok"), "STAT_OK", oB, sF)
+  else
     luapad.ShowConfirmDialog(
       "The theme already exists. Keep the same name to replace or choose a different name.",
       sN, -- Fill the textbox with the current name
       function(sName)
-        local sN = string.StripExtension(sName)
-        if(not luapad.IsHere(sN)) then
-          luapad.SetStatus(language.GetPhrase("luapad.name.missing"), "STAT_ER")
-          return
-        end
-        if(not luapad.IsPath(sN)) then
-          luapad.SetStatus(language.GetPhrase("luapad.name.reserved"), "STAT_ER", sN)
-          return
-        end
-        if(sN:match(tV[1])) then
-          luapad.SetStatus(language.GetPhrase("luapad.name.invalid"), "STAT_ER", sN)
-          return
-        end
-        local sF = sN..".txt" -- New file name in the local scope
-        if (table.HasValue(RESTRICTED_FILES, oB..sF)) then
-          luapad.SetStatus(language.GetPhrase("luapad.save.restricted"), "STAT_ER", oB, sF)
-          return
-        end
-        bN = true -- The name has been validated
+        -- Same name: replace confirmed
+        local sU = string.StripExtension(tostring(sName or ""))
+        -- Different name: validate it and ask again if it also exists
+        luapad.SaveThemeFile(pT, sU, (sU == sN))
       end, nil, "Save", "Cancel"
     )
   end
-  if(not bN) then return end
-  -- Open the file so the theme can be extracted
-  local fO = file.Open(sB..sF, "wb", "DATA")
-  if(not fO) then -- The file open attempt has failed
-    luapad.SetStatus(language.GetPhrase("luapad.theme.open_fail"), "STAT_WR", oB, sF)
-    return -- Exit the routine end report the status
-  end
-  local pA = pT:GetTextArea()
-  if(not IsValid(pA)) then
-    fO:Flush(); fO:Close()
-    return -- Close the file and exit
-  end
-  local tK = pA:GetThemeKeys()
-  local tO = {1, 2, 3, 4, 5, 6}
-  local sEx = GLOB_CONFIG.DELIMS.I
-  local tH = pA:GetTable().Highlight
-  for iK = 1, #tK do -- Highlight keys
-    local sK = tK[iK] -- Process a key
-    if(tH[sK]) then tO[1] = sK -- Exists
-      local vC, bB = tH[sK][1], tH[sK][2]
-      tO[2], tO[3], tO[4], tO[5] = vC:Unpack()
-      tO[6] = (bB and "V" or "X") -- Bold
-      fO:Write(table.concat(tO, sEx)); fO:Write("\n")
-    end
-  end; fO:Flush(); fO:Close()
 end
 
 --[[
