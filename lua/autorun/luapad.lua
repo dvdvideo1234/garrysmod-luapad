@@ -487,7 +487,10 @@ function luapad.SetChat(pUser, sFmt, sKey, ...)
   end
 end
 
-function luapad.genSyntaxGlobals()
+--[[
+ Generates a Lua based syntax highlighting file
+]]
+function luapadSetSyntaxGlobals()
   -- Generate a syntax highlighting configuration file based on the instance
   local tB, tS = GLOB_CONFIG.DATADR, GLOB_CONFIG.SYNTAX
   if(not file.IsDir(tB[2]..tS[1], "DATA")) then file.CreateDir(tB[2]..tS[1]) end
@@ -639,7 +642,37 @@ function luapad.genSyntaxGlobals()
   luapad.SetConsole("Syntax globals generated: %s", "STAT_OK", sG)
 end
 
-luapad.genSyntaxGlobals() -- Generate server-side globals
+--[[
+ * Runs a syntax file from the DATA folder in a sandbox
+ * Never "GAME", so download/ is never involved
+ * The file can only fill luapad._sG and print to the console
+ * sR > "cl" or "sv", which realm's tokens the file holds
+ * Return: Boolean success status
+]]
+local function luapadLoadSyntax(sR)
+  local sF = GLOB_CONFIG.DATADR[2]..table.concat(GLOB_CONFIG.SYNTAX):format(sR)
+  local sC = file.Read(sF, "DATA"); if(not sC) then return false end
+  local fC = CompileString(sC, sF, false); if(not isfunction(fC)) then
+    luapad.SetConsole("Syntax compile error: %s", "STAT_ER", fC); return false end
+  luapad._sG = luapad._sG or {} -- Get a reference to the current highlight
+  setfenv(fC, {luapad = {_sG = luapad._sG, SetConsole = luapad.SetConsole}})
+  local bS, sE = pcall(fC); if(not bS) then -- Run the custom highlight code
+    luapad.SetConsole("Syntax runtime error: %s", "STAT_ER", sE); return false
+  end; return true
+end
+
+-- Load the client tokens. When present the server tokens also
+local function luapadSyntaxInit() -- Create an action routine generator
+  luapadSetSyntaxGlobals() -- Client tokens, generated after everything has loaded
+  if(luapadLoadSyntax("cl")) then luapadLoadSyntax("sv") else -- Fallback
+    include(GLOB_CONFIG.DATADR[2].."syntax_globals.lua") -- Shipped tokens fallback
+  end
+end
+
+-- Load the highlighting tokens using various events after the game has been started
+if(GAMEMODE) then luapadSyntaxInit() -- Lua refresh: The game is already running
+else hook.Add("InitPostEntity", GLOB_CONFIG.ADDONN[2]..".SyntaxLoad", luapadSyntaxInit) end
+concommand.Add(GLOB_CONFIG.ADDONN[2].."_syntax_reload", luapadSyntaxInit) -- Console command
 
 if (SERVER) then
   util.AddNetworkString(GLOB_CONFIG.ADDONN[2]..".Upload")
@@ -653,11 +686,6 @@ if (SERVER) then
     AddCSLuaFile("autorun/luapad.lua")
     AddCSLuaFile("vgui/luapad_editor.lua")
     AddCSLuaFile("luapad/syntax_globals.lua")
-  end
-
-  -- If the server has configuration files send them to the clients
-  if(file.Exists(GLOB_CONFIG.DATADR[2]..table.concat(GLOB_CONFIG.SYNTAX):format("sv"), "DATA"))then
-    resource.AddSingleFile(table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("sv"))
   end
 
   -- The server owners can write their own custom welcome files
@@ -795,15 +823,6 @@ if (CLIENT) then
       local cM = net.ReadString()
       luapad.SetStatus(sM, cM)
     end)
-end
-
-if (file.Exists(GLOB_CONFIG.DATADR[2]..table.concat(GLOB_CONFIG.SYNTAX):format("cl"), "DATA")) then
-  RunString(file.Read(GLOB_CONFIG.DATADR[2]..table.concat(GLOB_CONFIG.SYNTAX):format("cl"), "DATA"))
-  -- In case the server file is added and transferred merge the syntax keys
-  local sV = table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("sv")
-  if (file.Exists(sV, "GAME")) then RunString(file.Read(sV, "GAME")) end
-else -- Load the hard-coded syntax highlighter relative to the lua folder
-  include(GLOB_CONFIG.DATADR[2].."syntax_globals.lua")
 end
 
 --[[
@@ -3845,8 +3864,8 @@ function luapad.RunScriptServer(vTre, bCon)
 
   local tS = cT:GetStreamInfo()
   local sD, sN = tS.Path, tS.Name
-  local sI = GLOB_CONFIG.MSGCAL:format(user:Nick(), "Server")..
-             GLOB_CONFIG.FFDRPT:format(getString(sD, sN))
+  local sI = GLOB_CONFIG.MSGCAL:format(user:Nick(), "Server")
+           ..GLOB_CONFIG.FFDRPT:format(getString(sD, sN))
 
   net.Start(sA)
   net.WriteString(sC)
