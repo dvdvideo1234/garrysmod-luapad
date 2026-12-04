@@ -439,6 +439,22 @@ local function runScriptHandler(sCon, sID, aSta, bSkp)
 end
 
 --[[
+ * Global shared function to show status in the console
+]]
+function luapad.SetConsole(sFmt, sKey, ...)
+  if(not sKey) then return end
+  local cDrw = COLOR_STATUS[sKey]
+  if(not cDrw) then return end
+  local cTmc = COLOR_STATUS["#TEMCO#"]
+
+  -- Moce color data to status color
+  cTmc.r, cTmc.g = cDrw.r, cDrw.g
+  cTmc.b, cTmc.a = cDrw.b, cDrw.a
+
+  MsgC(cTmc, sFmt:format(getString(...)).."\n")
+end
+
+--[[
  * Global shared function to show a colored message in the chat
  * Works from both realms. Same arguments as luapad.SetStatus()
  * pUser > The player to receive the message (ignored on the client)
@@ -475,7 +491,7 @@ function luapad.genSyntaxGlobals()
   -- Replace the file on the instance
   local fS = file.Open(sG, "wb", "DATA")
   if(not fS) then -- The file open attempt has failed
-    luapad.SetStatus("Failed opening globals: %s", "STAT_WR", sG)
+    luapad.SetConsole("Failed opening globals: %s", "STAT_WR", sG)
     return -- Exit the routine end report the status
   end
 
@@ -492,7 +508,7 @@ function luapad.genSyntaxGlobals()
     for aK, aV in pairs(tK) do
       if(not isstring(aV)) then tK[aK] = nil
         if(luapad.debugmode and sB) then
-          luapad.SetStatus("%s > Syntax: Base %s key {%s} is {%s}!", "STAT_WR", sA, sB, aV, type(aV))
+          luapad.SetConsole("%s > Syntax: Base %s key {%s} is {%s}!", "STAT_WR", sA, sB, aV, type(aV))
         end -- In case the debug mode is enabled you can see the dropped keys from processing
       end -- Make sure to get rid of every entry that is not a string
     end -- Process all the strings and pack them up in client/server
@@ -605,12 +621,12 @@ function luapad.genSyntaxGlobals()
   local sP = sQ:format(GLOB_CONFIG.FFDRPT:format(sD..sG, ""))
   local sC = sQ:format("COMS_"..(SERVER and "SV" or "CL"))
   local sF = sQ:format("%s > Syntax imported: %s")
-  local sT = "luapad.SetStatus(%s, %s, %s, %s)\n"
+  local sT = "luapad.SetConsole(%s, %s, %s, %s)\n"
   fS:Write("-- Write a console message for the imported syntax\n") 
   fS:Write(sT:format(sF, sC, sA, sP))
   
   fS:Flush(); fS:Close()
-  luapad.SetStatus("Syntax globals generated: %s", "STAT_OK", sG)
+  luapad.SetConsole("Syntax globals generated: %s", "STAT_OK", sG)
 end
 
 luapad.genSyntaxGlobals() -- Generate server-side globals
@@ -671,7 +687,7 @@ if (SERVER) then
           end
           if(bU) then nU = nU + 1
             RunConsoleCommand(sN, tostring(vV))
-            luapad.SetStatus("%s > Admin %s changed [%s] to [%s]", "COMS_SV",
+            luapad.SetConsole("%s > Admin %s changed [%s] to [%s]", "COMS_SV",
               GLOB_CONFIG.ADDONN[1], ply:Nick(), sN, vV)
           end
         end
@@ -714,7 +730,7 @@ if (SERVER) then
       end
 
       if(bC) then
-        luapad.SetStatus(sM, cM)
+        luapad.SetConsole(sM, cM)
       else
         net.Start(GLOB_CONFIG.ADDONN[2]..".StatusCallback")
         net.WriteString(sM)
@@ -760,7 +776,7 @@ if (CLIENT) then
 
   net.Receive(GLOB_CONFIG.ADDONN[2]..".BroadcastUsers",
     function(len)
-      runScriptHandler(net.ReadString(), net.ReadString(), luapad.SetStatus, true)
+      runScriptHandler(net.ReadString(), net.ReadString(), luapad.SetConsole, true)
     end)
 
   net.Receive(GLOB_CONFIG.ADDONN[2]..".StatusCallback",
@@ -1141,7 +1157,7 @@ function luapad.Toggle()
   local nW, nH = ScrW(), ScrH()
   luapad.Frame = vgui.Create("DFrame")
   if(not IsValid(luapad.Frame)) then
-    luapad.SetStatus("Failed creating the main frame!", "STAT_ER"); return
+    luapad.SetConsole("Failed creating the main frame!", "STAT_ER"); return
   end
   local mB = GLOB_CONFIG.PANLSZ
   local mR = (1 - mB) / 2
@@ -1185,7 +1201,7 @@ function luapad.Toggle()
 
   luapad.Toolbar = vgui.Create("DIconLayout", luapad.Frame)
   if(not IsValid(luapad.Toolbar)) then
-    luapad.SetStatus("Failed creating an icon layout!", "STAT_ER")
+    luapad.SetConsole("Failed creating an icon layout!", "STAT_ER")
     luapad.Frame:Remove(); return
   end
   luapad.Toolbar:SetPos(5, 30)
@@ -1203,7 +1219,7 @@ function luapad.Toggle()
   local oW, oH = luapad.Frame:GetSize()
   luapad.PropertySheet = vgui.Create("DPropertySheet", luapad.Frame)
   if(not IsValid(luapad.PropertySheet)) then
-    luapad.SetStatus("Failed creating a property sheet!", "STAT_ER")
+    luapad.SetConsole("Failed creating a property sheet!", "STAT_ER")
     luapad.Frame:Remove(); return
   end
   luapad.PropertySheet:SetPos(5, nY + nH + 15)
@@ -1296,7 +1312,7 @@ function luapad.Toggle()
   local oW, oH = luapad.Frame:GetSize()
   luapad.Statusbar = vgui.Create("DIconLayout", luapad.Frame)
   if(not IsValid(luapad.Statusbar)) then
-    luapad.SetStatus("Failed creating status bar!", "STAT_ER")
+    luapad.SetConsole("Failed creating status bar!", "STAT_ER")
     luapad.Frame:Remove(); return
   end
   luapad.Statusbar:SetPos(3, oH - 22)
@@ -2335,13 +2351,13 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
 
   local pSheet = luapad.PropertySheet
   if(not IsValid(pSheet)) then
-    luapad.SetStatus("Failed creating an property sheet!", "STAT_ER")
+    luapad.SetConsole("Failed creating an property sheet!", "STAT_ER")
     luapad.Frame:Remove(); return
   end
 
   local pText = vgui.Create("DLuapadEditor", pSheet)
   if(not IsValid(pText)) then
-    luapad.SetStatus("Failed creating an editor panel!", "STAT_ER")
+    luapad.SetConsole("Failed creating an editor panel!", "STAT_ER")
     luapad.Frame:Remove(); return
   end
 
@@ -2628,7 +2644,7 @@ function luapad.OpenSettingsUser()
   luapad.UserSetting = vgui.Create("DFrame")
   local pFrame = luapad.UserSetting
   if(not IsValid(pFrame)) then
-    luapad.SetStatus(language.GetPhrase("luapad.settings.user.no_frame"), "STAT_ER"); return
+    luapad.SetConsole(language.GetPhrase("luapad.settings.user.no_frame"), "STAT_ER"); return
   end
   -- Custom frame configuration
   local pItem = nil
@@ -2751,7 +2767,7 @@ function luapad.OpenSettingsAdmin()
   luapad.AdminSetting = vgui.Create("DFrame")
   local pFrame = luapad.AdminSetting
   if(not IsValid(pFrame)) then
-    luapad.SetStatus(language.GetPhrase("luapad.settings.admin.no_frame"), "STAT_ER"); return
+    luapad.SetConsole(language.GetPhrase("luapad.settings.admin.no_frame"), "STAT_ER"); return
   end
   -- Custom frame configuration
   local pItem, tC = nil, {}

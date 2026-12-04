@@ -1,5 +1,6 @@
 -- Andreas "Syranide" Svensson's editor for Wire Expression 2
 -- Edited by DarKSunrise aka Assassini to work with Luapad and with Lua-syntax
+-- Overhauled by Dvdvideo1234 so it can have basic Notepad++ functionality
 
 if (SERVER) then
   return
@@ -250,7 +251,7 @@ function PANEL:GetTokenType(last)
   vT = luapad._sG[sT] -- Index private namespace
   if (vT ~= nil) then -- The token exists in this namespace
     if (luapad.debugmode) then local sS = "luapad._sG"
-      luapad.SetStatus("Luapad: Found routine [%s] in %s!", "STAT_OK", sT, sS)
+      luapad.SetConsole("Luapad: Found routine [%s] in %s!", "STAT_OK", sT, sS)
     end
     return vT, sT
   end
@@ -260,7 +261,7 @@ function PANEL:GetTokenType(last)
     local vT = (istable(tL) and tL[sT] or nil)
     if(vT ~= nil) then -- The token exists in this namespace
       if (luapad.debugmode) then local sS = tostring(sL or "_LAST_")
-        luapad.SetStatus("Luapad: Found routine [%s] in %s!", "STAT_OK", sT, sS)
+        luapad.SetConsole("Luapad: Found routine [%s] in %s!", "STAT_OK", sT, sS)
       end
       return vT, sT
     end
@@ -269,7 +270,7 @@ function PANEL:GetTokenType(last)
   vT = _G[sT] -- Index global namespace
   if(vT ~= nil) then -- The token exists in this namespace
     if (luapad.debugmode) then local sS = "_G"
-      luapad.SetStatus("Luapad: Found routine [%s] in %s!", "STAT_OK", sT, sS)
+      luapad.SetConsole("Luapad: Found routine [%s] in %s!", "STAT_OK", sT, sS)
     end
     return vT, sT
   end
@@ -1460,7 +1461,7 @@ function PANEL:SyntaxColorRowID(row)
         con("|"..tostring(tRow[#tRow][1]):sub(-(nL - 2),-1).."|", nL),
         con(tostring(self.Line):sub(self.Pos,self.Pos), 2)
       }
-      luapad.SetStatus(table.concat(tM, "\t"), "STAT_OK", sA, func, sN)
+      luapad.SetConsole(table.concat(tM, "\t"), "STAT_OK", sA, func, sN)
     end
   end
 
