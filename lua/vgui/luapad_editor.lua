@@ -1,5 +1,6 @@
 -- Andreas "Syranide" Svensson's editor for Wire Expression 2
 -- Edited by DarKSunrise aka Assassini to work with Luapad and with Lua-syntax
+-- Overhauled by Dvdvideo1234 so it can have basic Notepad++ functionality
 
 if (SERVER) then
   return
@@ -105,7 +106,7 @@ local TOKEN_CLASSIFY = {
     ["+"] = true, ["-"] = true, ["*"] = true,
     ["/"] = true, ["%"] = true, ["^"] = true,
     [">"] = true, ["<"] = true, ["#"] = true,
-    ["^"] = true, ["!"] = true,
+    ["^"] = true, ["!"] = true, ["."] = true,
     -- Operators with two characters
     ["=="] = true, ["~="] = true,
     [">="] = true, ["<="] = true,
@@ -211,8 +212,9 @@ function PANEL:Init()
 
   self.LastClick = 0
   self:SetTabSize(4)
-  self:SetTabInsert(false)
   self:SetGutterWidth(4)
+  self:SetWordWrap(false)
+  self:SetTabInsert(false)
   self:SetShowParagraph(false)
   self:SetThemeDefault()
 end
@@ -241,6 +243,39 @@ end
 
 function PANEL:SetTabInsert(bool)
   self.UseTabs = tobool(bool)
+end
+
+function PANEL:GetTokenType(last)
+  local sT, vT = string.Trim(self.Str)
+  -- Check the customized addon namespace
+  vT = luapad._sG[sT] -- Index private namespace
+  if (vT ~= nil) then -- The token exists in this namespace
+    if (luapad.debugmode) then local sS = "luapad._sG"
+      luapad.SetConsole("Luapad: Found routine [%s] in %s!", "STAT_OK", sT, sS)
+    end
+    return vT, sT
+  end
+  -- Check the last indexed library namespace
+  if(last and istable(last)) then
+    local tL, sL = last.Src, last.Nam
+    local vT = (istable(tL) and tL[sT] or nil)
+    if(vT ~= nil) then -- The token exists in this namespace
+      if (luapad.debugmode) then local sS = tostring(sL or "_LAST_")
+        luapad.SetConsole("Luapad: Found routine [%s] in %s!", "STAT_OK", sT, sS)
+      end
+      return vT, sT
+    end
+  end
+  -- Check the global namespace reference
+  vT = _G[sT] -- Index global namespace
+  if(vT ~= nil) then -- The token exists in this namespace
+    if (luapad.debugmode) then local sS = "_G"
+      luapad.SetConsole("Luapad: Found routine [%s] in %s!", "STAT_OK", sT, sS)
+    end
+    return vT, sT
+  end
+  -- The namespace missed this token
+  return false, sT
 end
 
 --[[
@@ -1357,8 +1392,7 @@ function PANEL:SyntaxColorRowID(row)
         self:ConsumeSpan(g_Skip.A)
       end
     elseif (self:ConsumeSpan(g_Lifn)) then
-      local sstr = string.Trim(self.Str)
-      local gstr = luapad.CheckGlobal(sstr, tLib)
+      local gstr, sstr = self:GetTokenType(tLib)
       local tgstr, keyw = type(gstr), g_Keyw[sstr]
       if (keyw and isbool(keyw)) then
         token = "code.construct"

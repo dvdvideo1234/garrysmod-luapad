@@ -4539,4 +4539,4 @@ luapad._sG["__sub"] = "m"
 luapad._sG["__tostring"] = "m"
 
 -- Write a console message for the imported syntax
-luapad.SetConsole("%s > Syntax imported: %s", "COMS_OK", "Luapad", "[lua/luapad/cl_syntax_globals.lua]")
+luapad.SetStatus("%s > Syntax imported: %s", "COMS_OK", "Luapad", "[lua/luapad/cl_syntax_globals.lua]")
