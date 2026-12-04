@@ -3087,6 +3087,8 @@ end
 
 --[[
  * Apply a theme on a tab via a theme file
+ * vTre > Theme index/object to apply for
+ * sN   > Theme file to apply (no extension)
 ]]
 function luapad.SetThemeFile(vTre, sN)
   if(SERVER) then return end
@@ -3121,14 +3123,15 @@ function luapad.SetThemeFile(vTre, sN)
   local tH = pA:GetTable().Highlight
   for iD = 1, #tW do -- Every line contains token and color
     local tT = sEx:Explode(tW[iD]) -- Empty lines
-    local sT = tT[1]:Trim() -- Color token to search for
-    if(tH[sT]) then
-      local nR = luapad.ToColor(tT[2]:Trim(), 0)
-      local nG = luapad.ToColor(tT[3]:Trim(), 0)
-      local nB = luapad.ToColor(tT[4]:Trim(), 0)
-      local nA = luapad.ToColor(tT[5]:Trim(), 255)
+    for iT = 1, 6 do tT[iT] = tostring(tT[iT] or ""):Trim() end
+    local sT = tT[1] -- Color token to search for
+    if(tH[sT]) then -- Color token is present so update
+      local nR = luapad.ToColor(tT[2], 0)
+      local nG = luapad.ToColor(tT[3], 0)
+      local nB = luapad.ToColor(tT[4], 0)
+      local nA = luapad.ToColor(tT[5], 255)
       tH[sT][1] = Color(nR, nG, nB, nA)
-      tH[sT][2] = (tT[6]:Trim():sub(1, 1) == "V")
+      tH[sT][2] = (tT[6]:sub(1, 1) == "V")
     end
   end
   pA:RefreshView()
