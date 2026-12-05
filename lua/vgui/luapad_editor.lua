@@ -107,6 +107,8 @@ local TOKEN_CLASSIFY = {
     ["/"] = true, ["%"] = true, ["^"] = true,
     [">"] = true, ["<"] = true, ["#"] = true,
     ["^"] = true, ["!"] = true, ["."] = true,
+    ["{"] = true, ["}"] = true, ["["] = true,
+    ["]"] = true, [","] = true, [":"] = true,
     -- Operators with two characters
     ["=="] = true, ["~="] = true,
     [">="] = true, ["<="] = true,
@@ -245,32 +247,54 @@ function PANEL:SetTabInsert(bool)
   self.UseTabs = tobool(bool)
 end
 
-function PANEL:GetTokenType(last)
-  local sT, vT = string.Trim(self.Str)
+--[[
+ * Converts the selected text to upper or lower case
+ * The byte length does not change, so the selection stays valid
+ * and the bookmarks do not move. Registers as one undo step
+ * bU > Convert to uppercase, otherwise to lowercase
+]]
+function PANEL:ConvertCase(bU)
+  if(not self:HasSelection()) then return end
+  local tC = self:CopyPosition(self.Caret)
+  local tS = self:CopyPosition(self.Start)
+  local sO = self:GetSelection()
+  local sN = (bU and string.upper(sO) or string.lower(sO))
+  if(sN == sO) then return end -- Nothing changed so keep the undo stack clean
+  self:SetSelection(sN)
+  self.Caret, self.Start = tC, tS -- Keep the same selection and direction
+  self:ScrollCaret()
+end
+
+--[[
+ * Checks if the current token exists as a code unit
+ * vL > The last found library being token matched
+]]
+function PANEL:GetTokenType(vL)
+  local sT = string.Trim(self.Str) -- Token
   -- Check the customized addon namespace
-  vT = luapad._sG[sT] -- Index private namespace
-  if (vT ~= nil) then -- The token exists in this namespace
+  local vT = luapad._sG -- Private namespace
+  if (vT ~= nil and vT[sT]) then -- The token exists in this namespace
     if (luapad.debugmode) then local sS = "luapad._sG"
-      luapad.SetConsole("Luapad: Found routine [%s] in %s!", "STAT_OK", sT, sS)
+      luapad.SetConsole("Found routine [%s] in %s!", "STAT_OK", sT, sS)
     end
-    return vT, sT
+    return vT[sT], sT
   end
   -- Check the last indexed library namespace
-  if(last and istable(last)) then
-    local tL, sL = last.Src, last.Nam
+  if(vL and istable(vL)) then
+    local tL, sL = vL.Src, vL.Nam
     local vT = (istable(tL) and tL[sT] or nil)
     if(vT ~= nil) then -- The token exists in this namespace
       if (luapad.debugmode) then local sS = tostring(sL or "_LAST_")
-        luapad.SetConsole("Luapad: Found routine [%s] in %s!", "STAT_OK", sT, sS)
+        luapad.SetConsole("Found routine [%s] in %s!", "STAT_OK", sT, sS)
       end
       return vT, sT
     end
   end
   -- Check the global namespace reference
-  vT = _G[sT] -- Index global namespace
+  vT = _G[sT] -- Index global namespace. Always present
   if(vT ~= nil) then -- The token exists in this namespace
     if (luapad.debugmode) then local sS = "_G"
-      luapad.SetConsole("Luapad: Found routine [%s] in %s!", "STAT_OK", sT, sS)
+      luapad.SetConsole("Found routine [%s] in %s!", "STAT_OK", sT, sS)
     end
     return vT, sT
   end
@@ -1006,6 +1030,16 @@ function PANEL:OnMousePressed(code)
       pMenu:AddOption("Search", function()
         luapad.OpenSearch(self:GetSelection())
       end):SetImage(luapad.ToIcon("find"))
+    end
+    -- Change the case of the selection
+    if (self:HasSelection()) then
+      pMenu:AddSpacer()
+      pMenu:AddOption("Lowercase", function()
+        self:ConvertCase(false)
+      end):SetImage(luapad.ToIcon("text_lowercase"))
+      pMenu:AddOption("Uppercase", function()
+        self:ConvertCase(true)
+      end):SetImage(luapad.ToIcon("text_uppercase"))
     end
     -- Mark all contents
     pMenu:AddSpacer()
@@ -2097,15 +2131,47 @@ function PANEL:SelectAll()
 end
 
 function PANEL:CustomOnKeyCodePressed(code)
+  local alt = input.IsKeyDown(KEY_LALT) or input.IsKeyDown(KEY_RALT)
+  local shift = input.IsKeyDown(KEY_LSHIFT) or input.IsKeyDown(KEY_RSHIFT)
   local control = input.IsKeyDown(KEY_LCONTROL) or input.IsKeyDown(KEY_RCONTROL)
+
   if (control) then
     if (code == KEY_F2) then
       self:ToggleBookMark(); return true
+    elseif (code == KEY_F5) then
+      self:ConvertCase(shift); return true
+    elseif (code == KEY_F3) then
+      local pS = luapad.SearchArea
+      if(IsValid(pS)) then
+        local pB = pS:GetButtonPrev()
+        if(IsValid(pB)) then pB:DoClick() end
+      else
+        luapad.OpenSearch(self:GetSelection())
+      end; return true
+    elseif(code == KEY_F4) then
+      luapad.CloseTabActive(); return true
     end
-  else
-    if (code == KEY_F2) then
-      self:SwitchBookMark(); return true
+  end
+
+  if (alt) then
+    if(code == KEY_F4) then
+      local pF = luapad.Frame
+      if(IsValid(pF)) then
+        pF:Close()
+      end; return true
     end
+  end
+
+  if (code == KEY_F1) then
+    luapad.About(); return true
+  elseif (code == KEY_F2) then
+    self:SwitchBookMark(); return true
+  elseif (code == KEY_F3) then
+    local pS = luapad.SearchArea
+    if(IsValid(pS)) then
+      local pB = pS:GetButtonNext()
+      if(IsValid(pB)) then pB:DoClick() end
+    end; return true
   end
 end
 
@@ -2145,18 +2211,6 @@ function PANEL:CustomOnKeyCodeTyped(code)
       luapad.OpenScript()
     elseif (code == KEY_N) then
       luapad.NewTab()
-    elseif (code == KEY_LBRACKET) then
-      local pS = luapad.SearchArea
-      if(IsValid(pS)) then
-        local pB = pS:GetButtonPrev()
-        if(IsValid(pB)) then pB:DoClick() end
-      end
-    elseif (code == KEY_RBRACKET) then
-      local pS = luapad.SearchArea
-      if(IsValid(pS)) then
-        local pB = pS:GetButtonNext()
-        if(IsValid(pB)) then pB:DoClick() end
-      end
     elseif (code == KEY_F) then
       luapad.OpenSearch(self:GetSelection())
     elseif (code == KEY_UP) then
