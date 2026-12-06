@@ -107,8 +107,9 @@ local TOKEN_CLASSIFY = {
     ["/"] = true, ["%"] = true, ["^"] = true,
     [">"] = true, ["<"] = true, ["#"] = true,
     ["^"] = true, ["!"] = true, ["."] = true,
-    ["{"] = true, ["}"] = true, ["["] = true,
-    ["]"] = true, [","] = true, [":"] = true,
+    ["{"] = true, ["}"] = true, [","] = true,
+    ["["] = true, ["]"] = true, [":"] = true,
+    ["("] = true, [")"] = true,
     -- Operators with two characters
     ["=="] = true, ["~="] = true,
     [">="] = true, ["<="] = true,
@@ -145,6 +146,7 @@ local TOKEN_CLASSIFY = {
 -- Create fonts
 local FONT_SIZE = {
   ID = 2, -- Default font index
+  Base = "Consolas", -- Base
   Form = "%s%s%d", -- Name pattern
   Name = "LuapadCode", -- Base name
   Size = {12, 16, 20, 24, 28, 32}
@@ -154,8 +156,8 @@ for iF = 1, #FONT_SIZE.Size do
   local iS = FONT_SIZE.Size[iF]
   local sR = FONT_SIZE.Form:format(FONT_SIZE.Name, "R", iS)
   local sB = FONT_SIZE.Form:format(FONT_SIZE.Name, "B", iS)
-  surface.CreateFont(sR, {font = "Courier New", size = iS, weight = 400})
-  surface.CreateFont(sB, {font = "Courier New", size = iS, weight = 800})
+  surface.CreateFont(sR, {font = FONT_SIZE.Base, size = iS, weight = 400})
+  surface.CreateFont(sB, {font = FONT_SIZE.Base, size = iS, weight = 800})
 end
 
 local PANEL = {}
@@ -685,13 +687,14 @@ end
 
 --[[
  * Gutter is the place with the line numbers and breakpoints
+ * Allocate one extra symbol for special line actions
 ]]
 function PANEL:GetGutterWidth()
-  return math.max(tonumber(self.GutterWidth) or 4, 4)
+  return (math.max(tonumber(self.GutterWidth) or 4, 4) - 1)
 end
 
 function PANEL:SetGutterWidth(width)
-  self.GutterWidth = math.max((tonumber(width) or 4), 4)
+  self.GutterWidth = (math.max((tonumber(width) or 4), 4) + 1)
 end
 
 --[[

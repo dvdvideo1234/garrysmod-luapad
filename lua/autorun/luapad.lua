@@ -19,7 +19,7 @@ local GLOB_CONFIG = {
   FMQUOT = "\"%s\"", -- Format something to put it in double quotes
   PATENM = "[A-Z_]+", -- General pattern matching a enumeration key
   PATTKN = "^[a-zA-Z_][a-zA-Z0-9_]*$", -- Key must be a single identifier token
-  DELIMS = {V = "|", I = "\t", S = "_", N = "[\r\n]+"}, -- Symbols for separators
+  DELIMS = {V = "|", I = "\t", S = "_", N = "[\r\n]+", R = "\r\n?", L = "\n"}, -- Symbols for separators
   TEMSRC = {N = "!", S = "#", F = "@"}, -- Symbols controlling the theme source
   ADDONN = {"Luapad", "luapad"}, -- Generic addon name used for messages and hashes
   DATADR = {"data/", "luapad/"}, -- General data directory used in the entire application
@@ -43,11 +43,19 @@ local GLOB_CONFIG = {
 
 -- Generate a file list for handling status bar sounds
 for sS, sF in pairs(GLOB_CONFIG.PRESND) do
-  local tF = file.Find(string.format(sF, "*"), "GAME")
-  local sN = string.GetPathFromFilename(sF)
+  local tF = file.Find(string.format("sound/".. sF, "*"), "GAME")
+  local sP = string.GetPathFromFilename(sF)
+  local sN = string.GetFileFromFilename(sF)
+  local sK, iD, sU = sN:format("%d+"), 1, tF[1]
   -- Attach the path because find returns file only
-  for iD, sU in ipairs(tF) do
-    tF[iD] = sN .. tF[iD]
+  while(sU) do
+    if(string.find(sU, sK)) then
+      tF[iD] = sP:format("") .. tF[iD]
+      iD = iD + 1
+    else
+      table.remove(tF, iD)
+    end
+    sU = tF[iD]
   end
   -- Register the list back
   GLOB_CONFIG.PRESND[sS] = tF
@@ -56,9 +64,10 @@ end
 -- They can still do cs lua if you don't have 'sv_allowcslua 0'!!!
 local VAR_ADM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_adminonly",  1, GLOB_CONFIG.RFLAGS, "Makes the luapad addon admin usable only", 0, 1)
 local VAR_EDT = CreateConVar(GLOB_CONFIG.ADDONN[2].."_endataorg",  1, GLOB_CONFIG.RFLAGS, "File operation in the whole data folder", 0, 1)
+local VAR_GAM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_engameorg",  1, GLOB_CONFIG.RFLAGS, "File operation in the whole game folder", 0, 1)
 local VAR_CHR = CreateConVar(GLOB_CONFIG.ADDONN[2].."_chatmtime",  1, GLOB_CONFIG.RFLAGS, "Chat messages timout for minge settings", 1, 10)
 local VAR_ARN = CreateConVar(GLOB_CONFIG.ADDONN[2].."_autorenew", 14, GLOB_CONFIG.RFLAGS, "File grace period for auto renew in days", 0, 1000)
-GLOB_CONFIG.VARADM = {VAR_ADM, VAR_EDT, VAR_ARN}
+GLOB_CONFIG.VARADM = {VAR_ADM, VAR_EDT, VAR_GAM, VAR_CHR, VAR_ARN}
 
 -- These are the client specific configurations
 local VAR_GTW, VAR_TBI, VAR_TBS, VAR_SPR, VAR_WRP, VAR_MXF, VAR_STM, VAR_FSZ, VAR_THM
@@ -372,10 +381,15 @@ end
 local function canOperateIn(sPath)
   local tP = PATPATH_CONVERT
   local bB, sB, oB = luapad.GetPath(sPath)
+  local sN = oB:gsub("/.*$", "")
+  local tC = ENABLE_FOLDER[sN]
+  if(not tC) then return false end
+  if(VAR_GAM:GetBool()) then return true end
   if(bB) then -- In the data folder
     if(VAR_EDT:GetBool()) then return true end
     local nS, nE = sB:find(tP.Base[1])
     if(nS and nE and nS == 1) then return true end
+    return false -- Data specific access
   end; return false
 end
 
@@ -488,8 +502,76 @@ function luapad.SetConsole(sFmt, sKey, ...)
 end
 
 --[[
+ * Populates the status bar with the popper message
+ * The message alpha is fading until it disappears
+ * sFmt > Message format. All substitutions are strings
+ * sKey > Color key from the status table
+ * ...  > The values that match the format string
+]]
+function luapad.SetStatus(sFmt, sKey, ...)
+  if(CLIENT) then
+    if(not sKey) then return end
+    local cDrw = COLOR_STATUS[sKey]
+    if(not cDrw) then return end
+    local pB = luapad.Statusbar
+    local cTmc = COLOR_STATUS["#TEMCO#"]
+    local bFor = (select("#", ...) > 0)
+    local sMsg = bFor and sFmt:format(getString(...)) or sFmt
+    -- Proceed with drawing in case the panel is visible
+    if(luapadIsVisible(pB)) then
+      local tD = GLOB_CONFIG.DELIMS
+      local tP = GLOB_CONFIG.PRESND
+      local tE = tD.S:Explode(sKey)
+      local tS = (tP[tE[2]] or tP["OK"])
+      local nT, nS, nC = VAR_STM:GetFloat(), #tS, 0.01
+      local sI = GLOB_CONFIG.ADDONN[2]..".Statusbar.Fade"
+      local nF = math.max(((nT > 0) and ((255 * nC) / nT) or 0), 0)
+      if(nF == 0) then return end -- Status message disabled
+      -- Use the temporary color. Internal is just reference assign
+      cTmc.r, cTmc.g = cDrw.r, cDrw.g
+      cTmc.b, cTmc.a = cDrw.b, cDrw.a
+      -- Remove the timer in case it is present
+      timer.Remove(sI); pB:Clear()
+      -- Create a label item to hold the message
+      local pLab = vgui.Create("DLabel", pB)
+      pLab:SetText(sMsg)
+      pLab:SetTextColor(cTmc) -- Reference assignment
+      pLab:SizeToContents()
+      -- Fire the timer up so the color can fade
+      timer.Create(sI, nC, 0,
+        function() -- Remove timer when label is invalid
+          if(not IsValid(pLab)) then timer.Remove(sI); return end
+          local cBar = pLab:GetTextColor()
+          cBar.a = math.Clamp(cBar.a - nF, 0, 255)
+          pLab:SetTextColor(cBar)
+          if (cBar.a == 0) then timer.Remove(sI)
+            if(IsValid(pLab)) then pLab:Remove() end
+          end
+        end)
+      -- Add out new label
+      pB:Add(pLab)
+      -- https://wiki.facepunch.com/gmod/HL2_Sound_List
+      if(nS > 0) then -- Play a cutom random sound
+        surface.PlaySound(tS[math.random(1, #tS)])
+      end
+    else -- Application panel is not present use console
+      luapad.SetConsole(sFmt, sKey, ...)
+    end
+  else -- Server sends a message to the client to display
+    local oUsr = select(1, ...)
+    if(not IsValid(oUsr)) then return end
+    if(not oUsr:IsPlayer()) then return end
+    local sP = GLOB_CONFIG.ADDONN[2]
+    net.Start(sP..".StatusCallback")
+    net.WriteString(sFmt)
+    net.WriteString(sKey)
+    net.Send(oUsr)
+  end
+end
+
+--[[
  * Global shared function to show a colored message in the chat
- * Works from both realms. Same arguments as luapad.SetStatus()
+ * Works from both realms. Same arguments as other outputs
  * pUser > The player to receive the message (ignored on the client)
  * sFmt  > Message format. All substitutions are strings
  * sKey  > Color key from the status table
@@ -672,7 +754,7 @@ end
 --[[
  * Runs a syntax file from the DATA folder in a sandbox
  * Never "GAME", so download/ is never involved
- * The file can only fill luapad._sG and print to the console
+ * The file can only fill luapad._sG and log to the console
  * sR > "cl" or "sv", which realm's tokens the file holds
  * Return: Boolean success status
 ]]
@@ -732,10 +814,14 @@ if (SERVER) then
   net.Receive(GLOB_CONFIG.ADDONN[2]..".AdminSetting",
     function(len, ply) -- Always admin, regardless of `luapad_adminonly`
       if(not canUserAccess(ply, true)) then return end
-
       local tC, sP = GLOB_CONFIG.VARADM, GLOB_CONFIG.ADDONN[2]
       local nN, nU, nC = net.ReadUInt(8), 0, #tC
-      if(nN > nC) then return end -- More entries than settings available
+
+      if(nN > nC) then
+        local sM = "More entries [%s] than settings [%s] savailable! (internal error)"
+        luapad.SetStatus(string.format(sM, getString(nN, nC)), "COMS_ER", ply)
+        return
+      end
 
       for iD = 1, nN do
         local sN, sV = net.ReadString(), net.ReadString()
@@ -768,10 +854,7 @@ if (SERVER) then
         sM, cM = "Admin settings are already up to date!", "COMS_WR"
       end
 
-      net.Start(sP..".StatusCallback")
-      net.WriteString(sM)
-      net.WriteString(cM)
-      net.Send(ply)
+      luapad.SetStatus(sM, cM, ply)
     end)
 
   net.Receive(GLOB_CONFIG.ADDONN[2]..".Upload",
@@ -846,68 +929,6 @@ if (CLIENT) then
       local cM = net.ReadString()
       luapad.SetStatus(sM, cM)
     end)
-end
-
---[[
- * Populates the status bar with the popper message
- * The message alpha is fading until it disappears
- * sFmt > Message format. All substitutions are strings
- * sKey > Color key from the status table
- * ...  > The values that match the format string
-]]
-function luapad.SetStatus(sFmt, sKey, ...)
-  if(not sKey) then return end
-  local cDrw = COLOR_STATUS[sKey]
-  if(not cDrw) then return end
-  local pB = luapad.Statusbar
-  local cTmc = COLOR_STATUS["#TEMCO#"]
-  local bFor = (select("#", ...) > 0)
-  local sMsg = bFor and sFmt:format(getString(...)) or sFmt
-
-  if(luapadIsVisible(pB)) then
-    local tD = GLOB_CONFIG.DELIMS
-    local tP = GLOB_CONFIG.PRESND
-    local tE = tD.S:Explode(sKey)
-    local tS = (tP[tE[2]] or tP["OK"])
-    local nT, nS, nC = VAR_STM:GetFloat(), #tS, 0.01
-    local sI = GLOB_CONFIG.ADDONN[2]..".Statusbar.Fade"
-    local nF = math.max(((nT > 0) and ((255 * nC) / nT) or 0), 0)
-    if(nF == 0) then return end -- Status message disabled
-
-    cTmc.r, cTmc.g = cDrw.r, cDrw.g
-    cTmc.b, cTmc.a = cDrw.b, cDrw.a
-
-    timer.Remove(sI); pB:Clear()
-
-    local pLab = vgui.Create("DLabel", pB)
-    pLab:SetText(sMsg)
-    pLab:SetTextColor(cTmc) -- Reference assignment
-    pLab:SizeToContents()
-
-    timer.Create(sI, nC, 0,
-      function() -- Remove timer when label is invalid
-        if(not IsValid(pLab)) then timer.Remove(sI); return end
-        local cBar = pLab:GetTextColor()
-        cBar.a = math.Clamp(cBar.a - nF, 0, 255)
-        pLab:SetTextColor(cBar)
-
-        if (cBar.a == 0) then timer.Remove(sI)
-          if(IsValid(pLab)) then pLab:Remove() end
-        end
-      end)
-
-    pB:Add(pLab)
-
-    -- https://wiki.facepunch.com/gmod/HL2_Sound_List
-    if(nS > 0) then
-      surface.PlaySound(tS[math.random(1, #tS)])
-    end
-  else
-    cTmc.r, cTmc.g = cDrw.r, cDrw.g
-    cTmc.b, cTmc.a = cDrw.b, cDrw.a
-
-    MsgC(cTmc, sMsg.."\n")
-  end
 end
 
 function luapad.About()
@@ -1050,8 +1071,7 @@ end
  * oP   > Original converted path relative to the game folder
 ]]
 function luapad.GetPath(sOrg)
-  local fP, sP, oP
-  local tP = PATPATH_CONVERT
+  local tP, fP, sP, oP = PATPATH_CONVERT
   local sD = (table.concat(GLOB_CONFIG.DATADR))
   local sB = tostring(sOrg or sD)
         sB = ((sB == "") and sD or sB)
@@ -1060,24 +1080,24 @@ function luapad.GetPath(sOrg)
     sB = string.gsub(sB, unpack(tP[iP]))
   end
   -- Check if we are in the data/ folder and remove
-  fP, sP, oP = false, sB, sB
-  -- The path is relative to the data folder
-  if(string.find(sB, tP.Sors[1]) == 1) then
-    fP, sP = true, string.gsub(sB, unpack(tP.Sors))
+  fP, sP, oP = false, sB.."/", sB.."/"
+  -- Is the path is relative to the data folder
+  if(string.find(sP, tP.Sors[1]) == 1) then
+    fP, sP = true, string.gsub(sP, unpack(tP.Sors))
   end
   -- Return the normalized path and flag
-  return fP, sP.."/", oP.."/"
+  return fP, sP, oP
 end
 
 function luapad.Clear()
   if(SERVER) then return end
-
   if(IsValid(luapad.Frame)) then
     luapad.Frame:Close()
   end
   if(IsValid(luapad.Frame)) then
     luapad.Frame:Remove()
   end
+  luapad.Frame = nil
 end
 
 function luapad.EqualizeThemeTab(vTre, sT)
@@ -1120,8 +1140,8 @@ function luapad.SaveTabs()
   local tI = pS:GetItems()
   local aT, nI = pS:GetActiveTab(), #tI
   local sEx = GLOB_CONFIG.DELIMS.I
-  if(nI == 0) then
-    luapad.SetStatus(language.GetPhrase("luapad.tabs.export_ne"), "STAT_WR")
+  if(nI == 0) then -- There is nothing to export. Report OK an bail out
+    luapad.SetStatus(language.GetPhrase("luapad.tabs.export_ne"), "STAT_OK")
     return -- No need to process everything else when there is no file
   end
   for iD = 1, nI do
@@ -1231,10 +1251,16 @@ function luapad.Toggle()
     if(IsValid(luapad.UserSetting)) then
       luapad.UserSetting:Close()
     end
+    if(IsValid(luapad.UserSetting)) then
+      luapad.UserSetting:Remove()
+    end; luapad.UserSetting = nil
     -- Remove the open settings for admin
     if(IsValid(luapad.AdminSetting)) then
       luapad.AdminSetting:Close()
     end
+    if(IsValid(luapad.AdminSetting)) then
+      luapad.AdminSetting:Remove()
+    end; luapad.AdminSetting = nil
   end
   -- Configure debug mode panel close
   if(luapad.debugmode) then
@@ -2369,6 +2395,12 @@ function luapad.RefreshTabAll()
   end
 end
 
+function luapad.GetRownum(sCon)
+  local tDem = GLOB_CONFIG.DELIMS -- General delimite reference
+  local sCon = tostring(cont or "") -- The contents to be extracted
+  return select(2, sCon:gsub(tDem.R, tDem.L):gsub(tDem.L, ""))
+end
+
 --[[
  * Adds a tab to the property sheet files
  * name > The file name used used for streaming
@@ -2402,7 +2434,8 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
   local bWrp = VAR_WRP:GetBool() -- A saved "false" must not fall back to the user setting
   if(luapad.IsHere(wrap)) then bWrp = tobool(wrap) end -- Override the global config
   local iGuw = VAR_GTW:GetInt() -- Gutter width in case ,of global configuration
-  if(luapad.IsHere(gwid)) then iGuw = tonumber(gwid) or iGuw end
+  if(luapad.IsHere(gwid)) then iGuw = tonumber(gwid) or iGuw end -- Default to convar
+  iGuw = math.max(iGuw, 1 + string.len(tostring(luapad.GetRownum(sCon)))) -- Autofit
   local bSpg = VAR_SPR:GetBool() -- Show paragraph global configuration
   if(luapad.IsHere(shpg)) then bSpg = tobool(shpg) end
 
@@ -2913,7 +2946,7 @@ function luapad.OpenSettingsAdmin()
     luapad.SetConsole(sE:format("admin"), "STAT_ER"); return
   end
   -- Custom frame configuration
-  local pItem, tC = nil, {}
+  local pItem, tVar = nil, {}
   local nX, nY = gui.MousePos()
   local nW, nH = 400, 400
   local sW, sH = ScrW(), ScrH()
@@ -2949,20 +2982,23 @@ function luapad.OpenSettingsAdmin()
   -- The controls hold pending values until they are sent to the server
   pItem = luapadSetCheckBox(pFrame, VAR_ADM)
   if(not IsValid(pItem)) then pFrame:Close() return end
-  table.insert(tC, {pItem, VAR_ADM, "GetChecked"})
+  table.insert(tVar, {pItem, VAR_ADM, "GetChecked"})
   pItem = luapadSetCheckBox(pFrame, VAR_EDT)
   if(not IsValid(pItem)) then pFrame:Close() return end
-  table.insert(tC, {pItem, VAR_EDT, "GetChecked"})
+  table.insert(tVar, {pItem, VAR_EDT, "GetChecked"})
+  pItem = luapadSetCheckBox(pFrame, VAR_GAM)
+  if(not IsValid(pItem)) then pFrame:Close() return end
+  table.insert(tVar, {pItem, VAR_GAM, "GetChecked"})
   pItem = luapadSetNumSlider(pFrame, VAR_CHR, 0)
   if(not IsValid(pItem)) then pFrame:Close() return end
-  table.insert(tC, {pItem, VAR_CHR, "GetValue"})
+  table.insert(tVar, {pItem, VAR_CHR, "GetValue"})
   pItem = luapadSetNumSlider(pFrame, VAR_ARN, 0)
   if(not IsValid(pItem)) then pFrame:Close() return end
-  table.insert(tC, {pItem, VAR_ARN, "GetValue"})
+  table.insert(tVar, {pItem, VAR_ARN, "GetValue"})
   -- Reads the control values or the convar defaults
   local function collectValues(bDef)
     local tV = {}
-    for iD = 1, #tC do local tI = tC[iD]
+    for iD = 1, #tVar do local tI = tVar[iD]
       local pI, vC, sM = tI[1], tI[2], tI[3]
       local vV = (bDef and vC:GetDefault() or pI[sM](pI))
       if(isbool(vV)) then vV = (vV and 1 or 0) -- Boolean
@@ -2973,7 +3009,7 @@ function luapad.OpenSettingsAdmin()
   end
   -- Updates the controls with the provided or replicated values
   local function updateControls(tV)
-    for iD = 1, #tC do local tI = tC[iD]
+    for iD = 1, #tVar do local tI = tVar[iD]
       local pI, vC, sM = tI[1], tI[2], tI[3]
       local vV = (tV and tV[iD][2] or vC:GetString())
       if(sM == "GetChecked") then
@@ -2987,7 +3023,7 @@ function luapad.OpenSettingsAdmin()
   end
   -- Send the pending values to the server or reload the replicated ones
   pItem = luapadSetButton(pFrame, "manager",
-    function() luapadSendAdmin(collectValues(false)) end,
+    function() local tV = collectValues(false); luapadSendAdmin(tV) end,
     function() updateControls() end)
   if(not IsValid(pItem)) then pFrame:Close() return end
   -- Reset all the values to the defaults on the server
@@ -3509,13 +3545,14 @@ function luapad.OpenSearch(sCon)
   pText:SetPos(xT, yT)
   pText:SetSize(uT, vT)
   pText:SetText(tostring(sCon or ""))
-  pText:SetTooltip("Search by patterns!")
+  pText:SetTooltip(language.GetPhrase("luapad.search.text"))
 
   -- Button to search backwards
   local pPrev = vgui.Create("DButton", luapad.SearchArea)
   if(not IsValid(pPrev)) then return end
   local xL = (xT + pText:GetWide() + 2 * nP)
   pPrev:SetText("<")
+  pPrev:SetTooltip(language.GetPhrase("luapad.search.prev"))
   pPrev:SetPos(xL, yT)
   pPrev:SetSize(nB, nB)
 
@@ -3534,6 +3571,7 @@ function luapad.OpenSearch(sCon)
   if(not IsValid(pNext)) then return end
   local xR = (xK + pPlain:GetWide() + 2 * nP)
   pNext:SetText(">")
+  pNext:SetTooltip(language.GetPhrase("luapad.search.next"))
   pNext:SetPos(xR, yT)
   pNext:SetSize(nB, nB)
 
@@ -3612,28 +3650,58 @@ function luapad.OpenSearch(sCon)
   return pText
 end
 
+--[[
+ * Opens the file broswer with origin equl to:
+ * 1. Path is given: Use it to override browser tree origin
+ * 2. Path is empty: Use default or active tab for origin
+]]
 function luapad.OpenScript(path)
   if(SERVER) then return end
 
   local pS = luapad.PropertySheet
   if(not IsValid(pS)) then return end
 
-  local pB = luapad.OpenTree()
-  if(not IsValid(pB)) then return end
-
   local tI = pS:GetItems()
+  local bD = (input.IsKeyDown(KEY_LSHIFT) or input.IsKeyDown(KEY_RSHIFT))
 
   if(path ~= nil) then
     local bB, sB, oB = luapad.GetPath(path)
+    if(not canOperateIn(oB)) then
+      luapad.SetStatus(language.GetPhrase("luapad.browse.restrict"), "STAT_WR", oB)
+      return -- The passed
+    end
+    local pB = luapad.OpenTree()
+    if(not IsValid(pB)) then
+      luapad.SetStatus(language.GetPhrase("luapad.browse.restrict"), "STAT_ER", oB)
+      return
+    end
     pB:PopulateOrigin(oB)
     luapad.SetStatus(language.GetPhrase("luapad.browse.provided"), "STAT_OK", oB)
-  elseif(#tI == 0) then -- No active tab is present and path is empty
-    pB:PopulateOrigin("data")
-    luapad.SetStatus(language.GetPhrase("luapad.browse.default"), "STAT_OK", "/data")
+  elseif(bD or #tI == 0) then -- No active tab is present and path is empty
+    local oB = table.concat(GLOB_CONFIG.DATADR)
+    local pB = luapad.OpenTree()
+    if(not IsValid(pB)) then
+      luapad.SetStatus(language.GetPhrase("luapad.browse.noitem"), "STAT_ER", tS.Path)
+      return
+    end
+    pB:PopulateOrigin(oB)
+    luapad.SetStatus(language.GetPhrase("luapad.browse.default"), "STAT_OK", oB)
   else -- If editor is not empty there will always be an active tab
     local aT = pS:GetActiveTab()
-    if(not IsValid(aT)) then return end
+    if(not IsValid(aT)) then
+      luapad.SetStatus(language.GetPhrase("luapad.browse.noactb"), "STAT_ER")
+      return
+    end
     local tS = aT:GetStreamInfo()
+    if(not canOperateIn(tS.Path)) then
+      luapad.SetStatus(language.GetPhrase("luapad.browse.restrict"), "STAT_WR", tS.Path)
+      return
+    end
+    local pB = luapad.OpenTree()
+    if(not IsValid(pB)) then
+      luapad.SetStatus(language.GetPhrase("luapad.browse.noitem"), "STAT_ER", tS.Path)
+      return
+    end
     pB:PopulateOrigin(tS.Path)
     luapad.SetStatus(language.GetPhrase("luapad.browse.active"), "STAT_OK", tS.Path)
   end
@@ -3657,9 +3725,17 @@ function luapad.OpenBrowseMenu()
     local sU = sD:gsub("^%l", string.upper)
     local sI = (ENABLE_FOLDER[sD].Icon or uI)
     pMenu:AddOption(sU, function()
+      local bB, sB, oB = luapad.GetPath(sD.."/")
+      if(not canOperateIn(oB)) then
+        luapad.SetStatus(language.GetPhrase("luapad.browse.restrict"), "STAT_WR", oB)
+        return -- The passed`
+      end
       local pB = luapad.OpenTree()
-      if(not IsValid(pB)) then return end
-      pB:PopulateOrigin(sD)
+      if(not IsValid(pB)) then
+        luapad.SetStatus(language.GetPhrase("luapad.browse.noitem"), "STAT_ER", oB)
+        return
+      end
+      pB:PopulateOrigin(oB)
     end):SetImage(luapad.ToIcon(sI))
   end; pMenu:Open()
 end
