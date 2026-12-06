@@ -21,6 +21,7 @@ local GLOB_CONFIG = {
   PATTKN = "^[a-zA-Z_][a-zA-Z0-9_]*$", -- Key must be a single identifier token
   DELIMS = {V = "|", I = "\t", S = "_", N = "[\r\n]+", R = "\r\n?", L = "\n"}, -- Symbols for separators
   TEMSRC = {N = "!", S = "#", F = "@"}, -- Symbols controlling the theme source
+  ADDFON = {B = "resource/fonts/%s", V = "[a-z0-9.]+"}, -- Where should the addon load the fonts
   ADDONN = {"Luapad", "luapad"}, -- Generic addon name used for messages and hashes
   DATADR = {"data/", "luapad/"}, -- General data directory used in the entire application
   SAVTAB = {"settings/", "saved_tabs.txt"}, -- Saved tabs configuration from stream info
@@ -799,6 +800,16 @@ if (SERVER) then
     AddCSLuaFile("autorun/luapad.lua")
     AddCSLuaFile("vgui/luapad_editor.lua")
     AddCSLuaFile("luapad/syntax_globals.lua")
+  end
+
+  -- https://www.1001fonts.com/monospaced+programming-fonts.html
+  local tFon = file.Find(GLOB_CONFIG.ADDFON.B:format("luapad_*.ttf"), "GAME")
+  if(tFon and istable(tFon) and tFon[1]) then
+    for iF = 1, #tFon do local sF = tFon[iF]
+      if(sF:match(GLOB_CONFIG.ADDFON.V)) then
+        resource.AddSingleFile(GLOB_CONFIG.ADDFON.B:format(tFon[iF]))
+      end
+    end
   end
 
   -- The server owners can write their own custom welcome files
