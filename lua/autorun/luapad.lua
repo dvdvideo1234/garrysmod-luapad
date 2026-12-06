@@ -258,6 +258,11 @@ function luapad.ToColor(vA, nD)
   return math.floor(math.Clamp(tonumber(vA) or nD, 0, 255))
 end
 
+-- https://heyter.github.io/js-famfamfam-search/
+function luapad.ToIcon(sIco)
+  return GLOB_CONFIG.ICOFMT:format(tostring(sIco))
+end
+
 --[[
  * Protects from spam messages
 ]]
@@ -913,13 +918,9 @@ function luapad.About()
     return
   end
 
-  luapad.AddTab("about.txt", file.Read(sD.."about.txt", "DATA"), GLOB_CONFIG.DATADR[1]..sD)
+  luapad.AddTab("about.txt", file.Read(sD.."about.txt", "DATA"), table.concat(GLOB_CONFIG.DATADR), nil, "comment")
 end
 
--- https://heyter.github.io/js-famfamfam-search/
-function luapad.ToIcon(sIco)
-  return GLOB_CONFIG.ICOFMT:format(tostring(sIco))
-end
 
 --[[
  * Shows a standard confirmation dialog window
@@ -1401,7 +1402,7 @@ function luapad.Toggle()
   if (file.Exists(GLOB_CONFIG.DATADR[2]..table.concat(GLOB_CONFIG.SAVTAB), "DATA")) then
     luapad.LoadTabs()
   elseif (file.Exists(GLOB_CONFIG.DATADR[2].."welcome.txt", "DATA")) then
-    luapad.AddTab("welcome.txt", file.Read(GLOB_CONFIG.DATADR[2].."welcome.txt", "DATA"), table.concat(GLOB_CONFIG.DATADR))
+    luapad.AddTab("welcome.txt", file.Read(GLOB_CONFIG.DATADR[2].."welcome.txt", "DATA"), table.concat(GLOB_CONFIG.DATADR), nil, "bell")
   else
     luapad.NewTab()
   end
