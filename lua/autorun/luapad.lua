@@ -407,8 +407,7 @@ local function canUserAccess(pUser, bSudo, bImsg)
     local bA = luapadIsAdmin(pUser, true)
     -- Only the server needs the gate. The client message is local
     if(not (bA or bImsg) and (CLIENT or canReplyTo(pUser))) then
-      local sF = "Sorry %s, only admins can take this action!"
-      luapad.SetChat(pUser, sF, "COMS_ER", pUser:Nick())
+      luapad.SetChat(pUser, "luapad.access.admin_only", "COMS_ER", pUser:Nick())
     end
     return bA
   end
@@ -467,6 +466,26 @@ local function getString(...)
   return unpack(tA)
 end
 
+--[[
+ * Writes the format arguments as strings (count first)
+]]
+local function luapadWriteArgs(...)
+  local nA = select("#", ...)
+  net.WriteUInt(nA, 8)
+  for iA = 1, nA do
+    net.WriteString(tostring(select(iA, ...)))
+  end
+end
+
+--[[
+ * Reads the format arguments back in the same order
+]]
+local function luapadReadArgs()
+  local nA, tA = net.ReadUInt(8), {}
+  for iA = 1, nA do tA[iA] = net.ReadString() end
+  return unpack(tA, 1, nA)
+end
+
 local function runScriptHandler(sCon, sID, aSta, bSkp)
   if(SERVER) then return end
   if(not (bSkp or canUserAccess(LocalPlayer()))) then return end
@@ -513,7 +532,8 @@ function luapad.SetStatus(sFmt, sKey, ...)
   if(CLIENT) then
     if(not sKey) then return end
     local cDrw = COLOR_STATUS[sKey]
-    if(not cDrw) then return end
+    if(not cDrw) then return end -- Phrase key or plain text
+    local sFmt = language.GetPhrase(tostring(sFmt or ""))
     local pB = luapad.Statusbar
     local cTmc = COLOR_STATUS["#TEMCO#"]
     local bFor = (select("#", ...) > 0)
@@ -552,20 +572,21 @@ function luapad.SetStatus(sFmt, sKey, ...)
       -- Add out new label
       pB:Add(pLab)
       -- https://wiki.facepunch.com/gmod/HL2_Sound_List
-      if(nS > 0) then -- Play a cutom random sound
-        surface.PlaySound(tS[math.random(1, #tS)])
+      if(nS > 0) then -- Play a custom random sound
+        surface.PlaySound(tS[math.random(1, nS)])
       end
     else -- Application panel is not present use console
       luapad.SetConsole(sFmt, sKey, ...)
     end
-  else -- Server sends a message to the client to display
+  else -- Server sends the key and the arguments. The client translates
     local oUsr = select(1, ...)
     if(not IsValid(oUsr)) then return end
     if(not oUsr:IsPlayer()) then return end
     local sP = GLOB_CONFIG.ADDONN[2]
     net.Start(sP..".StatusCallback")
-    net.WriteString(sFmt)
+    net.WriteString(tostring(sFmt or ""))
     net.WriteString(sKey)
+    luapadWriteArgs(select(2, ...)) -- Everything after the player
     net.Send(oUsr)
   end
 end
@@ -583,17 +604,17 @@ function luapad.SetChat(pUser, sFmt, sKey, ...)
   local cDrw = COLOR_STATUS[sKey]
   if(not cDrw) then return end
   local sFmt = tostring(sFmt or "")
-  local bFor = (select("#", ...) > 0)
-  local sDes = GLOB_CONFIG.ADDONN[1]..": "
-  local sMsg = sDes..(bFor and sFmt:format(getString(...)) or sFmt)
-  if(SERVER) then
+  if(SERVER) then -- Send the key and the arguments. The client translates
     if(not IsValid(pUser)) then return end
     net.Start(GLOB_CONFIG.ADDONN[2]..".ChatText")
+    net.WriteString(sFmt)
     net.WriteString(sKey)
-    net.WriteString(sMsg)
+    luapadWriteArgs(...)
     net.Send(pUser)
-  else
-    luapadSetChatDraw(sKey, sMsg)
+  else -- The prefix is added by the chat draw routine
+    local sFmt = language.GetPhrase(sFmt)
+    local bFor = (select("#", ...) > 0)
+    luapadSetChatDraw(sKey, bFor and sFmt:format(getString(...)) or sFmt)
   end
 end
 
@@ -829,8 +850,7 @@ if (SERVER) then
       local nN, nU, nC = net.ReadUInt(8), 0, #tC
 
       if(nN > nC) then
-        local sM = "More entries [%s] than settings [%s] savailable! (internal error)"
-        luapad.SetStatus(string.format(sM, getString(nN, nC)), "COMS_ER", ply)
+        luapad.SetStatus("luapad.settings.admin.overflow", "COMS_ER", ply, nN, nC)
         return
       end
 
@@ -858,14 +878,11 @@ if (SERVER) then
         end
       end
 
-      local sM, cM -- Report back to the panel status bar
-      if(nU > 0) then
-        sM, cM = string.format("Updated [%s] of [%s] admin settings!", nU, nN), "COMS_OK"
+      if(nU > 0) then -- Report back to the panel status bar
+        luapad.SetStatus("luapad.settings.admin.updated", "COMS_OK", ply, nU, nN)
       else
-        sM, cM = "Admin settings are already up to date!", "COMS_WR"
+        luapad.SetStatus("luapad.settings.admin.current", "COMS_WR", ply)
       end
-
-      luapad.SetStatus(sM, cM, ply)
     end)
 
   net.Receive(GLOB_CONFIG.ADDONN[2]..".Upload",
@@ -875,33 +892,31 @@ if (SERVER) then
       if(not canUserAccess(ply, true)) then return end
 
       local sS, sI = net.ReadString(), net.ReadString()
-      local bC, sM, cM = net.ReadBool(), nil, nil
+      local bC = net.ReadBool()
+      local sK, sE, cM, vA -- Phrase key, console text, color, argument
 
       local oR = CompileString(sS, sI, false)
       if(isfunction(oR)) then -- Compiled successfully
-        local bS, sE = pcall(oR)
+        local bS, sR = pcall(oR)
         if bS then -- The code executes successfully
-          sM, cM = string.format("Execute %s successfully!", getString(sI)), "COMS_SV"
+          sK, sE, cM, vA = "luapad.execute.ok", "Execute %s successfully!", "COMS_SV", sI
         else -- The code gives an error at runtime
-          sM, cM = string.format("Runtime error: %s", getString(sE)), "COMS_ER"
+          sK, sE, cM, vA = "luapad.execute.runtime", "Runtime error: %s", "COMS_ER", sR
         end
       else -- Error during compilation
-        sM, cM = string.format("Compilation error: %s", getString(oR)), "COMS_ER"
+        sK, sE, cM, vA = "luapad.execute.compile", "Compilation error: %s", "COMS_ER", oR
       end
 
-      if(bC) then
-        luapad.SetConsole("%s", cM, sM) -- The message is already formatted
-      else
-        net.Start(GLOB_CONFIG.ADDONN[2]..".StatusCallback")
-        net.WriteString(sM)
-        net.WriteString(cM)
-        net.Send(ply)
+      if(bC) then -- The server console has no language library
+        luapad.SetConsole(sE, cM, vA)
+      else -- The client translates the key
+        luapad.SetStatus(sK, cM, ply, vA)
       end
     end)
 
   net.Receive(GLOB_CONFIG.ADDONN[2]..".UploadClient",
     function(len, ply)
-      -- Superadmins only. Same gated denial as above
+      -- Super admins only. Same gated denial as above
       if(not canUserAccess(ply, true)) then return end
 
       local sP = GLOB_CONFIG.ADDONN[2]
@@ -913,10 +928,7 @@ if (SERVER) then
       net.Broadcast()
 
       -- Sent the status back to the client with the opened panel
-      net.Start(sP..".StatusCallback")
-      net.WriteString(string.format("Broadcast %s successful! (check client console for errors)", getString(sI)))
-      net.WriteString("COMS_OK")
-      net.Send(ply)
+      luapad.SetStatus("luapad.execute.broadcast", "COMS_OK", ply, sI)
     end)
 
   return
@@ -926,7 +938,8 @@ if (CLIENT) then
 
   net.Receive(GLOB_CONFIG.ADDONN[2]..".ChatText",
     function()
-      luapadSetChatDraw(net.ReadString(), net.ReadString())
+      local sF, sK = net.ReadString(), net.ReadString()
+      luapad.SetChat(nil, sF, sK, luapadReadArgs())
     end)
 
   net.Receive(GLOB_CONFIG.ADDONN[2]..".BroadcastUsers",
@@ -936,9 +949,8 @@ if (CLIENT) then
 
   net.Receive(GLOB_CONFIG.ADDONN[2]..".StatusCallback",
     function() -- Output in the client panel
-      local sM = net.ReadString()
-      local cM = net.ReadString()
-      luapad.SetStatus(sM, cM)
+      local sF, sK = net.ReadString(), net.ReadString()
+      luapad.SetStatus(sF, sK, luapadReadArgs())
     end)
 end
 
