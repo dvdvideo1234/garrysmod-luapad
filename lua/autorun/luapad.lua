@@ -533,10 +533,10 @@ function luapad.SetStatus(sFmt, sKey, ...)
     if(not sKey) then return end
     local cDrw = COLOR_STATUS[sKey]
     if(not cDrw) then return end -- Phrase key or plain text
-    local sFmt = language.GetPhrase(tostring(sFmt or ""))
     local pB = luapad.Statusbar
     local cTmc = COLOR_STATUS["#TEMCO#"]
     local bFor = (select("#", ...) > 0)
+    local sFmt = language.GetPhrase(tostring(sFmt or ""))
     local sMsg = bFor and sFmt:format(getString(...)) or sFmt
     -- Proceed with drawing in case the panel is visible
     if(luapadIsVisible(pB)) then
@@ -585,8 +585,8 @@ function luapad.SetStatus(sFmt, sKey, ...)
     local sP = GLOB_CONFIG.ADDONN[2]
     net.Start(sP..".StatusCallback")
     net.WriteString(tostring(sFmt or ""))
-    net.WriteString(sKey)
-    luapadWriteArgs(select(2, ...)) -- Everything after the player
+    net.WriteString(sKey) -- Everything after the player
+    luapadWriteArgs(select(2, ...))
     net.Send(oUsr)
   end
 end
@@ -1009,7 +1009,7 @@ function luapad.ShowConfirmDialog(sMsg, sTxt, fnSuc, fnDsc, sSuc, sDsc)
     pText.OnEnter = function()
       pFrame:Close()
       local bS, sE = pcall(fnSuc, pText:GetValue()); if(not bS) then
-        luapad.SetStatus(language.GetPhrase("luapad.dialog.enter_err"), "STAT_ER", pText:GetValue(), sE) end
+        luapad.SetStatus("luapad.dialog.enter_err", "STAT_ER", pText:GetValue(), sE) end
     end
   end
 
@@ -1030,10 +1030,10 @@ function luapad.ShowConfirmDialog(sMsg, sTxt, fnSuc, fnDsc, sSuc, sDsc)
     pFrame:Close()
     if(pText) then
       local bS, sE = pcall(fnSuc, pText:GetValue()); if(not bS) then
-        luapad.SetStatus(language.GetPhrase("luapad.dialog.accept_val_err"), "STAT_ER", pText:GetValue(), sE) end
+        luapad.SetStatus("luapad.dialog.accept_val_err", "STAT_ER", pText:GetValue(), sE) end
     else
       local bS, sE = pcall(fnSuc); if(not bS) then
-        luapad.SetStatus(language.GetPhrase("luapad.dialog.accept_err"), "STAT_ER", sE) end
+        luapad.SetStatus("luapad.dialog.accept_err", "STAT_ER", sE) end
     end
   end
 
@@ -1050,10 +1050,10 @@ function luapad.ShowConfirmDialog(sMsg, sTxt, fnSuc, fnDsc, sSuc, sDsc)
     if (fnDsc) then
       if(pText) then
         local bS, sE = pcall(fnDsc, pText:GetValue()); if(not bS) then
-          luapad.SetStatus(language.GetPhrase("luapad.dialog.cancel_val_err"), "STAT_ER", pText:GetValue(), sE) end
+          luapad.SetStatus("luapad.dialog.cancel_val_err", "STAT_ER", pText:GetValue(), sE) end
       else
         local bS, sE = pcall(fnDsc); if(not bS) then
-          luapad.SetStatus(language.GetPhrase("luapad.dialog.cancel_err"), "STAT_ER", sE) end
+          luapad.SetStatus("luapad.dialog.cancel_err", "STAT_ER", sE) end
       end
     end
   end
@@ -1149,9 +1149,9 @@ function luapad.EqualizeThemeTab(vTre, sT)
   end
   if(isstring(sT) and luapad.IsHere(sT)) then
     RunConsoleCommand(VAR_THM:GetName(), sT)
-    luapad.SetStatus(language.GetPhrase("luapad.theme.global"), "STAT_OK", sN)
+    luapad.SetStatus("luapad.theme.global", "STAT_OK", sN)
   else
-    luapad.SetStatus(language.GetPhrase("luapad.theme.all_tabs"), "STAT_OK", sN)
+    luapad.SetStatus("luapad.theme.all_tabs", "STAT_OK", sN)
   end
 end
 
@@ -1164,7 +1164,7 @@ function luapad.SaveTabs()
   local aT, nI = pS:GetActiveTab(), #tI
   local sEx = GLOB_CONFIG.DELIMS.I
   if(nI == 0) then -- There is nothing to export. Report OK an bail out
-    luapad.SetStatus(language.GetPhrase("luapad.tabs.export_ne"), "STAT_OK")
+    luapad.SetStatus("luapad.tabs.export_ne", "STAT_OK")
     return -- No need to process everything else when there is no file
   end
   for iD = 1, nI do
@@ -1189,12 +1189,12 @@ function luapad.SaveTabs()
   local sD, sP, sN = table.concat(tB), unpack(tS)
   local bB, sB, oB = luapad.GetPath(sD..sP)
   if(not bB) then  -- File not found then bail out
-    luapad.SetStatus(language.GetPhrase("luapad.tabs.export_na"), "STAT_ER", oB, sN)
+    luapad.SetStatus("luapad.tabs.export_na", "STAT_ER", oB, sN)
     return -- No need to process everything else when there is no file
   end
   if(not file.IsDir(sB, "DATA")) then file.CreateDir(sB) end
   file.Write(sB..sN, table.concat(tW, "\n"))
-  luapad.SetStatus(language.GetPhrase("luapad.tabs.export_ok"), "STAT_OK", oB, sN)
+  luapad.SetStatus("luapad.tabs.export_ok", "STAT_OK", oB, sN)
 end
 
 function luapad.LoadTabs()
@@ -1206,13 +1206,13 @@ function luapad.LoadTabs()
   local sD, sP, sN = table.concat(tB), unpack(tS)
   local bB, sB, oB = luapad.GetPath(sD..sP)
   if(not bB) then  -- File not found then bail out
-    luapad.SetStatus(language.GetPhrase("luapad.tabs.import_na"), "STAT_ER", oB, sN)
+    luapad.SetStatus("luapad.tabs.import_na", "STAT_ER", oB, sN)
     return -- No need to process everything else when there is no file
   end
   if(not file.IsDir(sB, "DATA")) then file.CreateDir(sB) end
   local sF = file.Read(sB..sN, "DATA")
   if(not sF) then  -- File not found then bail out
-    luapad.SetStatus(language.GetPhrase("luapad.tabs.import_miss"), "STAT_ER", oB, sN)
+    luapad.SetStatus("luapad.tabs.import_miss", "STAT_ER", oB, sN)
     return -- No need to process everything else when there is no file
   end
   luapad.CloseTabAll() -- The * symbol is invalid for a file name
@@ -1237,7 +1237,7 @@ function luapad.LoadTabs()
     pS:SetActiveTab(aT)
     pS:SetActiveTabToTitle()
   end
-  luapad.SetStatus(language.GetPhrase("luapad.tabs.import_ok"), "STAT_OK", oB, sN)
+  luapad.SetStatus("luapad.tabs.import_ok", "STAT_OK", oB, sN)
 end
 
 function luapad.Toggle()
@@ -1482,25 +1482,25 @@ function luapad.AddToolbarItem(vTip, sIco, actL, actR, actM, actD)
   if(actL) then
     function pBut:DoClick()
       local bS, sE = pcall(actL); if(not bS) then
-        luapad.SetStatus(language.GetPhrase("luapad.toolbar.lclick_err"), "STAT_ER", pBut:GetTooltip(), sE) end
+        luapad.SetStatus("luapad.toolbar.lclick_err", "STAT_ER", pBut:GetTooltip(), sE) end
     end
   end
   if(actR) then
     function pBut:DoRightClick()
       local bS, sE = pcall(actR); if(not bS) then
-        luapad.SetStatus(language.GetPhrase("luapad.toolbar.rclick_err"), "STAT_ER", pBut:GetTooltip(), sE) end
+        luapad.SetStatus("luapad.toolbar.rclick_err", "STAT_ER", pBut:GetTooltip(), sE) end
     end
   end
   if(actM) then
     function pBut:DoMiddleClick()
       local bS, sE = pcall(actM); if(not bS) then
-        luapad.SetStatus(language.GetPhrase("luapad.toolbar.mclick_err"), "STAT_ER", pBut:GetTooltip(), sE) end
+        luapad.SetStatus("luapad.toolbar.mclick_err", "STAT_ER", pBut:GetTooltip(), sE) end
     end
   end
   if(actD) then
     function pBut:DoDoubleClick()
       local bS, sE = pcall(actD); if(not bS) then
-        luapad.SetStatus(language.GetPhrase("luapad.toolbar.dclick_err"), "STAT_ER", pBut:GetTooltip(), sE) end
+        luapad.SetStatus("luapad.toolbar.dclick_err", "STAT_ER", pBut:GetTooltip(), sE) end
     end
   end
 
@@ -1854,15 +1854,15 @@ local function luapadAttachThemeMenu(pMenu, vTre)
         local sN = string.GetFileFromFilename(sName)
         -- Perform parameter check
         if(not luapad.IsHere(sN)) then
-          luapad.SetStatus(language.GetPhrase("luapad.name.missing"), "STAT_ER", sN)
+          luapad.SetStatus("luapad.name.missing", "STAT_ER", sN)
           return
         end
         if(not luapad.IsPath(sN)) then
-          luapad.SetStatus(language.GetPhrase("luapad.name.reserved"), "STAT_ER", sN)
+          luapad.SetStatus("luapad.name.reserved", "STAT_ER", sN)
           return
         end
         if(sN:match(tV[1])) then
-          luapad.SetStatus(language.GetPhrase("luapad.name.invalid"), "STAT_ER", sN)
+          luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
           return
         end
         -- Everything is valid so write the theme
@@ -1885,7 +1885,7 @@ local function luapadAttachThemeMenu(pMenu, vTre)
     local bI, sI, sT = luapad.DecodeTheme(sB)
     local sD = luapad.EncodeTheme(bI, sI, sT)
     RunConsoleCommand(VAR_THM:GetName(), sD)
-    luapad.SetStatus(language.GetPhrase("luapad.theme.global"), "STAT_OK", sD)
+    luapad.SetStatus("luapad.theme.global", "STAT_OK", sD)
   end):SetImage(luapad.ToIcon("paintbrush"))
   -- Attach default theme control options
   local pIn, pOp = pMenu:AddSubMenu("Default")
@@ -2157,7 +2157,7 @@ function luapad.RefreshTabName(name, nopat)
       if(sCon) then
         nU = nU + 1; pT:SetContents(sCon)
       else
-        luapad.SetStatus(language.GetPhrase("luapad.refresh.all_fail"), "STAT_ER", oB, sN, nU, nI)
+        luapad.SetStatus("luapad.refresh.all_fail", "STAT_ER", oB, sN, nU, nI)
         return
       end -- Only the data file system can be refreshed
     end -- There is no point to refresh other file systems
@@ -2166,9 +2166,9 @@ function luapad.RefreshTabName(name, nopat)
 
   -- In case the loop is executed
   if(nU <= 0) then -- All tabs are not from the data folder
-    luapad.SetStatus(language.GetPhrase("luapad.refresh.all_none"), "STAT_WR")
+    luapad.SetStatus("luapad.refresh.all_none", "STAT_WR")
   else -- Not every tab may be from the data folder
-    luapad.SetStatus(language.GetPhrase("luapad.refresh.all_ok"), "STAT_OK", nU, nI)
+    luapad.SetStatus("luapad.refresh.all_ok", "STAT_OK", nU, nI)
   end
 end
 
@@ -2200,12 +2200,12 @@ function luapad.RefreshTabView(vTre)
     local sF = (sB .. sN)
     local sCon = file.Read(sF, "DATA")
     if(sCon) then pT:SetContents(sCon)
-      luapad.SetStatus(language.GetPhrase("luapad.refresh.ok"), "STAT_OK", oB, sN)
+      luapad.SetStatus("luapad.refresh.ok", "STAT_OK", oB, sN)
     else
-      luapad.SetStatus(language.GetPhrase("luapad.refresh.missing"), "STAT_ER", oB, sN)
+      luapad.SetStatus("luapad.refresh.missing", "STAT_ER", oB, sN)
     end
   else
-    luapad.SetStatus(language.GetPhrase("luapad.refresh.readonly"), "STAT_WR", oB, sN)
+    luapad.SetStatus("luapad.refresh.readonly", "STAT_WR", oB, sN)
   end
 end
 
@@ -2242,7 +2242,7 @@ function luapad.RefreshTabLeft(vTre, bInc)
         if(sCon) then
           nU = nU + 1; cT:SetContents(sCon)
         else
-          luapad.SetStatus(language.GetPhrase("luapad.refresh.all_fail"), "STAT_ER", oB, sN, nU, nI)
+          luapad.SetStatus("luapad.refresh.all_fail", "STAT_ER", oB, sN, nU, nI)
           return
         end
       end
@@ -2251,9 +2251,9 @@ function luapad.RefreshTabLeft(vTre, bInc)
 
   -- In case the loop is executed
   if(nU <= 0) then -- All tabs are not from the data folder
-    luapad.SetStatus(language.GetPhrase("luapad.refresh.all_none"), "STAT_WR")
+    luapad.SetStatus("luapad.refresh.all_none", "STAT_WR")
   else -- Not every tab may be from the data folder
-    luapad.SetStatus(language.GetPhrase("luapad.refresh.all_ok"), "STAT_OK", nU, nI)
+    luapad.SetStatus("luapad.refresh.all_ok", "STAT_OK", nU, nI)
   end
 end
 
@@ -2290,7 +2290,7 @@ function luapad.RefreshTabRight(vTre, bInc)
         if(sCon) then
           nU = nU + 1; cT:SetContents(sCon)
         else
-          luapad.SetStatus(language.GetPhrase("luapad.refresh.all_fail"), "STAT_ER", oB, sN, nU, nI)
+          luapad.SetStatus("luapad.refresh.all_fail", "STAT_ER", oB, sN, nU, nI)
           return
         end
       end
@@ -2299,9 +2299,9 @@ function luapad.RefreshTabRight(vTre, bInc)
 
   -- In case the loop is executed
   if(nU <= 0) then -- All tabs are not from the data folder
-    luapad.SetStatus(language.GetPhrase("luapad.refresh.all_none"), "STAT_WR")
+    luapad.SetStatus("luapad.refresh.all_none", "STAT_WR")
   else -- Not every tab may be from the data folder
-    luapad.SetStatus(language.GetPhrase("luapad.refresh.all_ok"), "STAT_OK", nU, nI)
+    luapad.SetStatus("luapad.refresh.all_ok", "STAT_OK", nU, nI)
   end
 end
 
@@ -2326,12 +2326,12 @@ function luapad.RefreshTabActive()
   if(bB) then
     local sCon = file.Read(sB .. sN, "DATA")
     if(sCon) then aT:SetContents(sCon)
-      luapad.SetStatus(language.GetPhrase("luapad.refresh.ok"), "STAT_OK", oB, sN)
+      luapad.SetStatus("luapad.refresh.ok", "STAT_OK", oB, sN)
     else
-      luapad.SetStatus(language.GetPhrase("luapad.refresh.missing"), "STAT_ER", oB, sN)
+      luapad.SetStatus("luapad.refresh.missing", "STAT_ER", oB, sN)
     end
   else
-    luapad.SetStatus(language.GetPhrase("luapad.refresh.readonly"), "STAT_WR", oB, sN)
+    luapad.SetStatus("luapad.refresh.readonly", "STAT_WR", oB, sN)
   end
 end
 
@@ -2366,7 +2366,7 @@ function luapad.RefreshTabOther(vTre)
         if(sCon) then
           nU = nU + 1; cT:SetContents(sCon)
         else
-          luapad.SetStatus(language.GetPhrase("luapad.refresh.all_fail"), "STAT_ER", oB, sN, nU, nI)
+          luapad.SetStatus("luapad.refresh.all_fail", "STAT_ER", oB, sN, nU, nI)
           return
         end
       end
@@ -2375,9 +2375,9 @@ function luapad.RefreshTabOther(vTre)
 
   -- In case the loop is executed
   if(nU <= 0) then -- All tabs are not from the data folder
-    luapad.SetStatus(language.GetPhrase("luapad.refresh.all_none"), "STAT_WR")
+    luapad.SetStatus("luapad.refresh.all_none", "STAT_WR")
   else -- Not every tab may be from the data folder
-    luapad.SetStatus(language.GetPhrase("luapad.refresh.all_ok"), "STAT_OK", nU, nI)
+    luapad.SetStatus("luapad.refresh.all_ok", "STAT_OK", nU, nI)
   end
 end
 
@@ -2403,7 +2403,7 @@ function luapad.RefreshTabAll()
         if(sCon) then
           nU = nU + 1; cT:SetContents(sCon)
         else
-          luapad.SetStatus(language.GetPhrase("luapad.refresh.all_fail"), "STAT_ER", oB, sN, nU, nI)
+          luapad.SetStatus("luapad.refresh.all_fail", "STAT_ER", oB, sN, nU, nI)
           return
         end
       end
@@ -2412,15 +2412,15 @@ function luapad.RefreshTabAll()
 
   -- In case the loop is executed
   if(nU <= 0) then -- All tabs are not from the data folder
-    luapad.SetStatus(language.GetPhrase("luapad.refresh.all_none"), "STAT_WR")
+    luapad.SetStatus("luapad.refresh.all_none", "STAT_WR")
   else -- Not every tab may be from the data folder
-    luapad.SetStatus(language.GetPhrase("luapad.refresh.all_ok"), "STAT_OK", nU, nI)
+    luapad.SetStatus("luapad.refresh.all_ok", "STAT_OK", nU, nI)
   end
 end
 
 function luapad.GetRownum(sCon)
-  local tDem = GLOB_CONFIG.DELIMS -- General delimite reference
-  local sCon = tostring(cont or "") -- The contents to be extracted
+  local tDem = GLOB_CONFIG.DELIMS -- General delimiter reference
+  local sCon = tostring(sCon or "") -- The contents to be extracted
   return select(2, sCon:gsub(tDem.R, tDem.L):gsub(tDem.L, ""))
 end
 
@@ -2805,7 +2805,7 @@ function luapad.OpenSettingsUser()
     if(IsValid(self)) then
       local sP, tA = self:GetStreamInfo()
       if(sP and not table.IsEmpty(tA)) then local sC, sI = unpack(tA)
-        luapad.SetStatus(language.GetPhrase(sP:format("no_item")), "STAT_ER", "user", sC, sI)
+        luapad.SetStatus(sP:format("no_item"), "STAT_ER", "user", sC, sI)
       end
     end
     self:Remove(); luapad.UserSetting = nil
@@ -2958,7 +2958,7 @@ function luapad.OpenSettingsAdmin()
   if(SERVER) then return end
   local user = LocalPlayer()
   if(not canUserAccess(user, true, true)) then
-    luapad.SetStatus(language.GetPhrase("luapad.settings.denied"), "STAT_WR"); return end
+    luapad.SetStatus("luapad.settings.denied", "STAT_WR"); return end
   if(IsValid(luapad.Frame)) then
     luapad.Frame:CloseSettings()
   end
@@ -2990,7 +2990,7 @@ function luapad.OpenSettingsAdmin()
     if(IsValid(self)) then
       local sP, tA = self:GetStreamInfo()
       if(sP and not table.IsEmpty(tA)) then local sC, sI = unpack(tA)
-        luapad.SetStatus(language.GetPhrase(sP:format("no_item")), "STAT_ER", "admin", sC, sI)
+        luapad.SetStatus(sP:format("no_item"), "STAT_ER", "admin", sC, sI)
       end
     end
     self:Remove(); luapad.AdminSetting = nil
@@ -3129,7 +3129,7 @@ function luapad.SetThemeEntry(vTre, sTem)
       luapad.SetThemeSkin(pT, tS, sT)
     else
       pA:SetThemeDefault()
-      luapad.SetStatus(language.GetPhrase("luapad.theme.skin_na"), "STAT_WR", sT)
+      luapad.SetStatus("luapad.theme.skin_na", "STAT_WR", sT)
     end
   elseif(sI == tT.F) then
     luapad.SetThemeFile(pT, sT)
@@ -3173,15 +3173,15 @@ function luapad.SaveThemeFile(vTre, sN, bOvr)
   local tV = GLOB_CONFIG.VALDFS
   local sN = tostring(sN or tD[2])
   if(not luapad.IsHere(sN)) then
-    luapad.SetStatus(language.GetPhrase("luapad.name.missing"), "STAT_ER", sN)
+    luapad.SetStatus("luapad.name.missing", "STAT_ER", sN)
     return
   end
   if(not luapad.IsPath(sN)) then
-    luapad.SetStatus(language.GetPhrase("luapad.name.reserved"), "STAT_ER", sN)
+    luapad.SetStatus("luapad.name.reserved", "STAT_ER", sN)
     return
   end
   if(sN:match(tV[1])) then
-    luapad.SetStatus(language.GetPhrase("luapad.name.invalid"), "STAT_ER", sN)
+    luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
     return
   end
   local oB, sB, sF = GLOB_CONFIG.DATADR[1]..tD[1], tD[1], sN..".txt"
@@ -3192,7 +3192,7 @@ function luapad.SaveThemeFile(vTre, sN, bOvr)
     -- Open the file so the theme can be extracted
     local fO = file.Open(sB..sF, "wb", "DATA")
     if(not fO) then -- The file open attempt has failed
-      luapad.SetStatus(language.GetPhrase("luapad.theme.open_fail"), "STAT_WR", oB, sF)
+      luapad.SetStatus("luapad.theme.open_fail", "STAT_WR", oB, sF)
       return -- Exit the routine end report the status
     end
     local tK = pA:GetThemeKeys()
@@ -3208,7 +3208,7 @@ function luapad.SaveThemeFile(vTre, sN, bOvr)
         fO:Write(table.concat(tO, sEx)); fO:Write("\n")
       end
     end; fO:Flush(); fO:Close()
-    luapad.SetStatus(language.GetPhrase("luapad.theme.save_ok"), "STAT_OK", oB, sF)
+    luapad.SetStatus("luapad.theme.save_ok", "STAT_OK", oB, sF)
   else
     luapad.ShowConfirmDialog(
       "The theme already exists. Keep the same name to replace or choose a different name.",
@@ -3238,11 +3238,11 @@ function luapad.SetThemeFile(vTre, sN)
   local tV = GLOB_CONFIG.VALDFS
   local sN = tostring(sN or tD[2])
   if(not luapad.IsHere(sN)) then
-    luapad.SetStatus(language.GetPhrase("luapad.name.missing"), "STAT_ER", sN)
+    luapad.SetStatus("luapad.name.missing", "STAT_ER", sN)
     return
   end
   if(sN:match(tV[1])) then
-    luapad.SetStatus(language.GetPhrase("luapad.name.invalid"), "STAT_ER", sN)
+    luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
     return
   end
   local oB, sB, sF = GLOB_CONFIG.DATADR[1]..tD[1], tD[1], sN..".txt"
@@ -3250,7 +3250,7 @@ function luapad.SetThemeFile(vTre, sN)
   -- Open the file so the theme can be extracted
   local sR = file.Read(sB..sF, "DATA")
   if(not sR) then
-    luapad.SetStatus(language.GetPhrase("luapad.theme.file_miss"), "STAT_WR", oB, sF)
+    luapad.SetStatus("luapad.theme.file_miss", "STAT_WR", oB, sF)
     return -- Exit the routine end report the status
   end
   local pA = pT:GetTextArea()
@@ -3301,12 +3301,12 @@ function luapad.SetThemeSkin(vTre, tS, sS)
       local vP, tP = tS, sD:Explode(sP)
       for iP = 1, #tP do vP = vP[tP[iP]]
         if(not vP) then
-          luapad.SetStatus(language.GetPhrase("luapad.theme.skin_miss"), "STAT_WR", sS, sP)
+          luapad.SetStatus("luapad.theme.skin_miss", "STAT_WR", sS, sP)
           return -- Somewhere along the way a color cannot be obtained
         end
       end
       if(not IsColor(vP)) then
-        luapad.SetStatus(language.GetPhrase("luapad.theme.skin_bad"), "STAT_WR", sS, sP)
+        luapad.SetStatus("luapad.theme.skin_bad", "STAT_WR", sS, sP)
         return -- Somewhere along the way a color cannot be obtained
       end
       tH[sK][1], tH[sK][2] = vP, bO
@@ -3382,16 +3382,16 @@ function luapad.NewTab(cont, path)
     if(iF) then -- Index is present open the file
       if(IsValid(pA)) then local tS = pA:GetStreamInfo()
         luapad.AddTab(sF:format(iF), sCon, oB, nil, nil, tS.Teme, tS.Font, tS.Tabs)
-        luapad.SetStatus(language.GetPhrase("luapad.newtab.active"), "STAT_OK", oB)
+        luapad.SetStatus("luapad.newtab.active", "STAT_OK", oB)
       else
         luapad.AddTab(sF:format(iF), sCon, oB)
-        luapad.SetStatus(language.GetPhrase("luapad.newtab.default"), "STAT_OK", oB)
+        luapad.SetStatus("luapad.newtab.default", "STAT_OK", oB)
       end
     else -- Rise a status bar message
-      luapad.SetStatus(language.GetPhrase("luapad.newtab.limit"), "STAT_ER", nF, oB)
+      luapad.SetStatus("luapad.newtab.limit", "STAT_ER", nF, oB)
     end
   else
-    luapad.SetStatus(language.GetPhrase("luapad.newtab.denied"), "STAT_WR", oB)
+    luapad.SetStatus("luapad.newtab.denied", "STAT_WR", oB)
   end
 end
 
@@ -3470,7 +3470,7 @@ function luapad.OpenTree()
     local sN = oB:gsub("/.*$", "")
     local tC = ENABLE_FOLDER[sN]
     if(not tC) then pClose:DoClick()
-      luapad.SetStatus(language.GetPhrase("luapad.browse.banned"), "STAT_WR", oB)
+      luapad.SetStatus("luapad.browse.banned", "STAT_WR", oB)
       return
     end
     local tK = table.GetKeys(ENABLE_EXTENS)
@@ -3491,7 +3491,7 @@ function luapad.OpenTree()
     local bP, sT = (self:GetPath() == "DATA"), VAR_THM:GetString()
     local bB, sB, oB = luapad.GetPath(bP and GLOB_CONFIG.DATADR[1]..sD or sD)
     if(luapad.IsOpen(sN, oB)) then
-      luapad.SetStatus(language.GetPhrase("luapad.browse.opened"), "STAT_WR", oB, sN)
+      luapad.SetStatus("luapad.browse.opened", "STAT_WR", oB, sN)
       return
     end
     if(bB) then -- The contents in the data folder are refreshed on write
@@ -3648,14 +3648,14 @@ function luapad.OpenSearch(sCon)
 
     if(mR) then -- The thing is found so move the caret to mark it
       tS[1], tC[1], tS[2], tC[2] = mR, mR, mS, (mE + 1); pT:SetCaret(tC, tS)
-      luapad.SetStatus(language.GetPhrase("luapad.search.found"), "STAT_OK", sC, mR, mS, mE)
+      luapad.SetStatus("luapad.search.found", "STAT_OK", sC, mR, mS, mE)
     elseif(bRev) then -- Nothing found backwards, so go to the end of the text
       local iL = pT:GetRownum()
       local nE = #tR[iL] + 1
-      luapad.SetStatus(language.GetPhrase("luapad.search.start"), "STAT_OK", sC)
+      luapad.SetStatus("luapad.search.start", "STAT_OK", sC)
       tS[1], tC[1], tS[2], tC[2] = iL, iL, nE, nE; pT:SetCaret(tC, tS)
     else -- Nothing found forward, so go to the beginning of the text
-      luapad.SetStatus(language.GetPhrase("luapad.search.end"), "STAT_OK", sC)
+      luapad.SetStatus("luapad.search.end", "STAT_OK", sC)
       tS[1], tC[1], tS[2], tC[2] = 1, 1, 1, 1; pT:SetCaret(tC, tS)
     end
   end
@@ -3690,43 +3690,43 @@ function luapad.OpenScript(path)
   if(path ~= nil) then
     local bB, sB, oB = luapad.GetPath(path)
     if(not canOperateIn(oB)) then
-      luapad.SetStatus(language.GetPhrase("luapad.browse.restrict"), "STAT_WR", oB)
+      luapad.SetStatus("luapad.browse.restrict", "STAT_WR", oB)
       return -- The passed
     end
     local pB = luapad.OpenTree()
     if(not IsValid(pB)) then
-      luapad.SetStatus(language.GetPhrase("luapad.browse.restrict"), "STAT_ER", oB)
+      luapad.SetStatus("luapad.browse.restrict", "STAT_ER", oB)
       return
     end
     pB:PopulateOrigin(oB)
-    luapad.SetStatus(language.GetPhrase("luapad.browse.provided"), "STAT_OK", oB)
+    luapad.SetStatus("luapad.browse.provided", "STAT_OK", oB)
   elseif(bD or #tI == 0) then -- No active tab is present and path is empty
     local oB = table.concat(GLOB_CONFIG.DATADR)
     local pB = luapad.OpenTree()
     if(not IsValid(pB)) then
-      luapad.SetStatus(language.GetPhrase("luapad.browse.noitem"), "STAT_ER", tS.Path)
+      luapad.SetStatus("luapad.browse.noitem", "STAT_ER", oB)
       return
     end
     pB:PopulateOrigin(oB)
-    luapad.SetStatus(language.GetPhrase("luapad.browse.default"), "STAT_OK", oB)
+    luapad.SetStatus("luapad.browse.default", "STAT_OK", oB)
   else -- If editor is not empty there will always be an active tab
     local aT = pS:GetActiveTab()
     if(not IsValid(aT)) then
-      luapad.SetStatus(language.GetPhrase("luapad.browse.noactb"), "STAT_ER")
+      luapad.SetStatus("luapad.browse.noactb", "STAT_ER")
       return
     end
     local tS = aT:GetStreamInfo()
     if(not canOperateIn(tS.Path)) then
-      luapad.SetStatus(language.GetPhrase("luapad.browse.restrict"), "STAT_WR", tS.Path)
+      luapad.SetStatus("luapad.browse.restrict", "STAT_WR", tS.Path)
       return
     end
     local pB = luapad.OpenTree()
     if(not IsValid(pB)) then
-      luapad.SetStatus(language.GetPhrase("luapad.browse.noitem"), "STAT_ER", tS.Path)
+      luapad.SetStatus("luapad.browse.noitem", "STAT_ER", tS.Path)
       return
     end
     pB:PopulateOrigin(tS.Path)
-    luapad.SetStatus(language.GetPhrase("luapad.browse.active"), "STAT_OK", tS.Path)
+    luapad.SetStatus("luapad.browse.active", "STAT_OK", tS.Path)
   end
 end
 
@@ -3750,12 +3750,12 @@ function luapad.OpenBrowseMenu()
     pMenu:AddOption(sU, function()
       local bB, sB, oB = luapad.GetPath(sD.."/")
       if(not canOperateIn(oB)) then
-        luapad.SetStatus(language.GetPhrase("luapad.browse.restrict"), "STAT_WR", oB)
+        luapad.SetStatus("luapad.browse.restrict", "STAT_WR", oB)
         return -- The passed`
       end
       local pB = luapad.OpenTree()
       if(not IsValid(pB)) then
-        luapad.SetStatus(language.GetPhrase("luapad.browse.noitem"), "STAT_ER", oB)
+        luapad.SetStatus("luapad.browse.noitem", "STAT_ER", oB)
         return
       end
       pB:PopulateOrigin(oB)
@@ -3781,23 +3781,23 @@ function luapad.SaveScript(vTre)
 
   if(bB) then
     if(not canOperateIn(oB)) then
-      luapad.SetStatus(language.GetPhrase("luapad.save.origin"), "STAT_ER", oB, sN)
+      luapad.SetStatus("luapad.save.origin", "STAT_ER", oB, sN)
       return
     end
     if(not luapad.IsHere(sN)) then
-      luapad.SetStatus(language.GetPhrase("luapad.name.missing"), "STAT_ER", sN)
+      luapad.SetStatus("luapad.name.missing", "STAT_ER", sN)
       return
     end
     if(not luapad.IsPath(oB..sN)) then
-      luapad.SetStatus(language.GetPhrase("luapad.name.reserved"), "STAT_ER", oB..sN)
+      luapad.SetStatus("luapad.name.reserved", "STAT_ER", oB..sN)
       return
     end
     if(sN:match(tV[1])) then
-      luapad.SetStatus(language.GetPhrase("luapad.name.invalid"), "STAT_ER", sN)
+      luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
       return
     end
     if (table.HasValue(RESTRICTED_FILES, oB .. sN)) then
-      luapad.SetStatus(language.GetPhrase("luapad.save.restricted"), "STAT_ER", oB, sN)
+      luapad.SetStatus("luapad.save.restricted", "STAT_ER", oB, sN)
       return
     end
     -- Read contents and path
@@ -3811,13 +3811,13 @@ function luapad.SaveScript(vTre)
       pS:SetActiveTab(pT)
 
       if(file.Size(sF, "DATA") == string.len(sC)) then
-        luapad.SetStatus(language.GetPhrase("luapad.save.ok"), "STAT_OK", oB, sN)
+        luapad.SetStatus("luapad.save.ok", "STAT_OK", oB, sN)
       else
-        luapad.SetStatus(language.GetPhrase("luapad.save.fail"), "STAT_ER", oB, sN)
+        luapad.SetStatus("luapad.save.fail", "STAT_ER", oB, sN)
       end
     end
   else
-    luapad.SetStatus(language.GetPhrase("luapad.save.readonly"), "STAT_WR", oB, sN)
+    luapad.SetStatus("luapad.save.readonly", "STAT_WR", oB, sN)
   end
 end
 
@@ -3846,23 +3846,23 @@ function luapad.SaveAsScript(vTre)
       if(bB) then
         -- Perform parameter check
         if(not canOperateIn(oB)) then
-          luapad.SetStatus(language.GetPhrase("luapad.save.origin"), "STAT_ER", oB, sN)
+          luapad.SetStatus("luapad.save.origin", "STAT_ER", oB, sN)
           return
         end
         if(not luapad.IsHere(sN)) then
-          luapad.SetStatus(language.GetPhrase("luapad.name.missing"), "STAT_ER", sN)
+          luapad.SetStatus("luapad.name.missing", "STAT_ER", sN)
           return
         end
         if(not luapad.IsPath(oB..sN)) then
-          luapad.SetStatus(language.GetPhrase("luapad.name.reserved"), "STAT_ER", oB..sN)
+          luapad.SetStatus("luapad.name.reserved", "STAT_ER", oB..sN)
           return
         end
         if(sN:match(tV[1])) then
-          luapad.SetStatus(language.GetPhrase("luapad.name.invalid"), "STAT_ER", sN)
+          luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
           return
         end
         if (table.HasValue(RESTRICTED_FILES, oB .. sN)) then
-          luapad.SetStatus(language.GetPhrase("luapad.save.restricted"), "STAT_ER", oB, sN)
+          luapad.SetStatus("luapad.save.restricted", "STAT_ER", oB, sN)
           return
         end
         -- Produce a folder relative to the data folder
@@ -3872,16 +3872,16 @@ function luapad.SaveAsScript(vTre)
         file.Write(sF, sC)
         -- Check if the file exists
         if file.Exists(sF, "DATA") then
-          luapad.SetStatus(language.GetPhrase("luapad.save.ok"), "STAT_OK", oB, sN)
+          luapad.SetStatus("luapad.save.ok", "STAT_OK", oB, sN)
           tS.Path, tS.Name = oB, sN -- Update path and name
           pT:SetText(sN)
           pT:SetTooltip(oB..sN)
           pS:SetActiveTab(pT)
         else
-          luapad.SetStatus(language.GetPhrase("luapad.save.fail"), "STAT_ER", oB, sN)
+          luapad.SetStatus("luapad.save.fail", "STAT_ER", oB, sN)
         end
       else
-        luapad.SetStatus(language.GetPhrase("luapad.save.readonly"), "STAT_WR", oB, sN)
+        luapad.SetStatus("luapad.save.readonly", "STAT_WR", oB, sN)
       end
     end, nil, "Save", "Cancel"
   )
@@ -3906,23 +3906,23 @@ function luapad.SaveAll()
       local bB, sB, oB = luapad.GetPath(sD)
       if(bB) then
         if(not canOperateIn(oB)) then
-          luapad.SetStatus(language.GetPhrase("luapad.save.origin"), "STAT_ER", oB, sN)
+          luapad.SetStatus("luapad.save.origin", "STAT_ER", oB, sN)
           return -- First unsuccessful file
         end
         if(not luapad.IsHere(sN)) then
-          luapad.SetStatus(language.GetPhrase("luapad.name.missing"), "STAT_ER", sN)
+          luapad.SetStatus("luapad.name.missing", "STAT_ER", sN)
           return -- First unsuccessful file
         end
         if(not luapad.IsPath(oB..sN)) then
-          luapad.SetStatus(language.GetPhrase("luapad.name.reserved"), "STAT_ER", oB..sN)
+          luapad.SetStatus("luapad.name.reserved", "STAT_ER", oB..sN)
           return -- First unsuccessful file
         end
         if(sN:match(tV[1])) then
-          luapad.SetStatus(language.GetPhrase("luapad.name.invalid"), "STAT_ER", sN)
+          luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
           return -- First unsuccessful file
         end
         if (table.HasValue(RESTRICTED_FILES, oB .. sN)) then
-          luapad.SetStatus(language.GetPhrase("luapad.save.restricted"), "STAT_ER", oB, sN)
+          luapad.SetStatus("luapad.save.restricted", "STAT_ER", oB, sN)
           return -- First unsuccessful file
         end
         local sF, sC = (sB .. sN), (cT:GetContents() or "")
@@ -3930,7 +3930,7 @@ function luapad.SaveAll()
         if(file.Exists(sF, "DATA")) then
           nU = nU + 1
         else
-          luapad.SetStatus(language.GetPhrase("luapad.save.all_fail"), "STAT_ER", oB, sN, nU, nI)
+          luapad.SetStatus("luapad.save.all_fail", "STAT_ER", oB, sN, nU, nI)
           return -- First unsuccessful file
         end
       end
@@ -3939,9 +3939,9 @@ function luapad.SaveAll()
 
   -- In case the loop is executed
   if(nU <= 0) then -- All tabs are not from the data folder
-    luapad.SetStatus(language.GetPhrase("luapad.save.all_none"), "STAT_WR")
+    luapad.SetStatus("luapad.save.all_none", "STAT_WR")
   else -- Not every tab may be from the data folder
-    luapad.SetStatus(language.GetPhrase("luapad.save.all_ok"), "STAT_OK", nU, nI)
+    luapad.SetStatus("luapad.save.all_ok", "STAT_OK", nU, nI)
   end
 end
 
@@ -3969,31 +3969,31 @@ function luapad.DeleteScript(vTre)
       if(bB) then
 
         if(not canOperateIn(oB)) then
-          luapad.SetStatus(language.GetPhrase("luapad.delete.origin"), "STAT_ER", oB, sN)
+          luapad.SetStatus("luapad.delete.origin", "STAT_ER", oB, sN)
           return
         end
 
         local sF = (sB .. sN)
 
         if (not file.Exists(sF, "DATA")) then
-          luapad.SetStatus(language.GetPhrase("luapad.delete.missing"), "STAT_WR", oB, sN)
+          luapad.SetStatus("luapad.delete.missing", "STAT_WR", oB, sN)
           return
         else
           if (table.HasValue(RESTRICTED_FILES, oB .. sN)) then
-            luapad.SetStatus(language.GetPhrase("luapad.delete.restricted"), "STAT_ER", oB, sN)
+            luapad.SetStatus("luapad.delete.restricted", "STAT_ER", oB, sN)
             return
           end
 
           file.Delete(sF)
 
           if file.Exists(sF, "DATA") then
-            luapad.SetStatus(language.GetPhrase("luapad.delete.fail"), "STAT_ER", oB, sN)
+            luapad.SetStatus("luapad.delete.fail", "STAT_ER", oB, sN)
           else
-            luapad.SetStatus(language.GetPhrase("luapad.delete.ok"), "STAT_OK", oB, sN)
+            luapad.SetStatus("luapad.delete.ok", "STAT_OK", oB, sN)
           end
         end
       else
-        luapad.SetStatus(language.GetPhrase("luapad.delete.readonly"), "STAT_WR", oB, sN)
+        luapad.SetStatus("luapad.delete.readonly", "STAT_WR", oB, sN)
       end
     end, nil, "Delete", "Cancel"
   )
@@ -4025,7 +4025,7 @@ function luapad.RunScriptServer(vTre, bCon)
 
   local sA = GLOB_CONFIG.ADDONN[2]..".Upload"
   if(not canUserAcceptStream(user, sA)) then
-    luapad.SetStatus(language.GetPhrase("luapad.execute.denied"), "COMS_WR")
+    luapad.SetStatus("luapad.execute.denied", "COMS_WR")
     return
   end
 
@@ -4038,7 +4038,7 @@ function luapad.RunScriptServer(vTre, bCon)
   local sC = cT:GetContents()
 
   if(not canWriteString(sC)) then
-    luapad.SetStatus(language.GetPhrase("luapad.execute.too_big"), "COMS_WR")
+    luapad.SetStatus("luapad.execute.too_big", "COMS_WR")
     return
   end
 
@@ -4060,7 +4060,7 @@ function luapad.RunScriptBroadcast(vTre)
 
   local sA = GLOB_CONFIG.ADDONN[2]..".UploadClient"
   if(not canUserAcceptStream(user, sA)) then
-    luapad.SetStatus(language.GetPhrase("luapad.execute.denied"), "COMS_WR")
+    luapad.SetStatus("luapad.execute.denied", "COMS_WR")
     return
   end
 
@@ -4073,7 +4073,7 @@ function luapad.RunScriptBroadcast(vTre)
   local sC = cT:GetContents()
 
   if(not canWriteString(sC)) then
-    luapad.SetStatus(language.GetPhrase("luapad.execute.too_big"), "COMS_WR")
+    luapad.SetStatus("luapad.execute.too_big", "COMS_WR")
     return
   end
 
