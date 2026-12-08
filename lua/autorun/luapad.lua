@@ -968,15 +968,22 @@ end
 
 --[[
  * Shows a standard confirmation dialog window
- * sMsg  > The message being send to the user
- * sTxt  > Enable text entry and fill it with this value
- * fnSuc > Function to run then the left button is clicked
- * fnDsc > Function to run then the right button is clicked
- * sSuc  > Label to use for the left button
- * sDsc  > Label to use for the right button
+ * sMsg > The message being send to the user
+ * sTxt > Enable text entry and fill it with this value
+ * ...  > Button pairs in order: label, function (the function is optional)
+ *        Option 1 also runs when Enter is pressed in the text entry
+ *        Fewer than two options are filled with OK and Cancel
 ]]
-function luapad.ShowConfirmDialog(sMsg, sTxt, fnSuc, fnDsc, sSuc, sDsc)
+function luapad.ShowConfirmDialog(sMsg, sTxt, ...)
   if(SERVER) then return end
+
+  -- Collect the button options as label/function pairs
+  local tA, tB = table.Pack(...), {}
+  for iD = 1, tA.n, 2 do
+    tB[#tB + 1] = {L = tA[iD], F = tA[iD + 1]}
+  end
+  tB[1] = tB[1] or {}; tB[1].L = (tB[1].L or "#dialog.ok")
+  tB[2] = tB[2] or {}; tB[2].L = (tB[2].L or "#dialog.cancel")
 
   local pFrame = vgui.Create("DFrame")
   if(not IsValid(pFrame)) then return end
@@ -1001,16 +1008,33 @@ function luapad.ShowConfirmDialog(sMsg, sTxt, fnSuc, fnDsc, sSuc, sDsc)
   pMesg:SetContentAlignment(5)
   pMesg:SetTextColor(color_white)
 
+  --[[
+   * Closes the dialog and runs the option function
+   * The first option reports as accept, the rest as cancel
+   * iD > Option index
+   * sK > Error phrase key override (text entry Enter)
+  ]]
+  local function runOption(iD, sK)
+    local tO = tB[iD]
+    local vV = (pText and pText:GetValue() or nil) -- Read before the frame closes
+    pFrame:Close()
+    if(not isfunction(tO.F)) then return end -- Plain close button
+    local sP = ((iD == 1) and "accept" or "cancel")
+    if(pText) then
+      local bS, sE = pcall(tO.F, vV); if(not bS) then
+        luapad.SetStatus(sK or ("luapad.dialog."..sP.."_val_err"), "STAT_ER", vV, sE) end
+    else
+      local bS, sE = pcall(tO.F); if(not bS) then
+        luapad.SetStatus("luapad.dialog."..sP.."_err", "STAT_ER", sE) end
+    end
+  end
+
   if(luapad.IsHere(sTxt)) then
     pText = vgui.Create("DTextEntry", pSors)
     if(not IsValid(pText)) then return end
 
     pText:SetText(tostring(sTxt or ""))
-    pText.OnEnter = function()
-      pFrame:Close()
-      local bS, sE = pcall(fnSuc, pText:GetValue()); if(not bS) then
-        luapad.SetStatus("luapad.dialog.enter_err", "STAT_ER", pText:GetValue(), sE) end
-    end
+    pText.OnEnter = function() runOption(1, "luapad.dialog.enter_err") end
   end
 
   local pBase = vgui.Create("DPanel", pFrame)
@@ -1019,50 +1043,24 @@ function luapad.ShowConfirmDialog(sMsg, sTxt, fnSuc, fnDsc, sSuc, sDsc)
   pBase:SetTall(30)
   pBase:SetPaintBackground(false)
 
-  local pA = vgui.Create("DButton", pBase)
-  if(not IsValid(pA)) then return end
-  pA:SetText( sSuc or "#dialog.ok" )
-  pA:SizeToContents()
-  pA:SetTall(20)
-  pA:SetWide(pA:GetWide() + 20)
-  pA:SetPos(5, 5)
-  pA.DoClick = function()
-    pFrame:Close()
-    if(pText) then
-      local bS, sE = pcall(fnSuc, pText:GetValue()); if(not bS) then
-        luapad.SetStatus("luapad.dialog.accept_val_err", "STAT_ER", pText:GetValue(), sE) end
-    else
-      local bS, sE = pcall(fnSuc); if(not bS) then
-        luapad.SetStatus("luapad.dialog.accept_err", "STAT_ER", sE) end
-    end
+  -- Lay out the buttons left to right in the option order
+  local nX = 5
+  for iD = 1, #tB do
+    local pB = vgui.Create("DButton", pBase)
+    if(not IsValid(pB)) then return end
+    pB:SetText(tostring(tB[iD].L or iD))
+    pB:SizeToContents()
+    pB:SetTall(20)
+    pB:SetWide(pB:GetWide() + 20)
+    pB:SetPos(nX, 5)
+    pB.DoClick = function() runOption(iD) end
+    nX = nX + pB:GetWide() + 5
   end
 
-  local pC = vgui.Create("DButton", pBase)
-  if(not IsValid(pC)) then return end
-
-  pC:SetText(sDsc or "#dialog.cancel")
-  pC:SizeToContents()
-  pC:SetTall(20)
-  pC:SetWide(pC:GetWide() + 20)
-  pC:SetPos(5, 5)
-  pC.DoClick = function()
-    pFrame:Close()
-    if (fnDsc) then
-      if(pText) then
-        local bS, sE = pcall(fnDsc, pText:GetValue()); if(not bS) then
-          luapad.SetStatus("luapad.dialog.cancel_val_err", "STAT_ER", pText:GetValue(), sE) end
-      else
-        local bS, sE = pcall(fnDsc); if(not bS) then
-          luapad.SetStatus("luapad.dialog.cancel_err", "STAT_ER", sE) end
-      end
-    end
-  end
-  pC:MoveRightOf(pA, 5)
-
-  pBase:SetWide(pA:GetWide() + 5 + pC:GetWide() + 10)
+  pBase:SetWide(nX)
 
   local nW, nH = pMesg:GetSize()
-  nW = math.max( nW, 400 )
+  nW = math.max(nW, 400, nX) -- Many options must still fit
 
   pFrame:SetSize(nW + 50, nH + 25 + 75 + 10)
   pFrame:Center()
@@ -1848,7 +1846,7 @@ local function luapadAttachThemeMenu(pMenu, vTre)
     luapad.ShowConfirmDialog(
       "You are about to save a theme under ["..tD[1].."], please enter the desired name.",
       tD[2],
-      function(sName)
+      "Save", function(sName)
         -- Configure parameters
         local tV = GLOB_CONFIG.VALDFS
         local sN = string.GetFileFromFilename(sName)
@@ -1867,7 +1865,8 @@ local function luapadAttachThemeMenu(pMenu, vTre)
         end
         -- Everything is valid so write the theme
         luapad.SaveThemeFile(pT, sN)
-      end, nil, "Save", "Cancel"
+      end,
+      "Cancel"
     )
   end):SetImage(luapad.ToIcon("picture_save"))
   -- Invert theme custom colors
@@ -3213,12 +3212,13 @@ function luapad.SaveThemeFile(vTre, sN, bOvr)
     luapad.ShowConfirmDialog(
       "The theme already exists. Keep the same name to replace or choose a different name.",
       sN, -- Fill the textbox with the current name
-      function(sName)
+      "Save", function(sName)
         -- Same name: replace confirmed
         local sU = string.StripExtension(tostring(sName or ""))
         -- Different name: validate it and ask again if it also exists
         luapad.SaveThemeFile(pT, sU, (sU == sN))
-      end, nil, "Save", "Cancel"
+      end,
+      "Cancel"
     )
   end
 end
@@ -3836,7 +3836,7 @@ function luapad.SaveAsScript(vTre)
     "You are about to save a file, please enter the desired filename.",
     tS.Path .. tS.Name,
     -- The dialog function which handles the input
-    function(sName)
+    "Save", function(sName)
       -- Configure parameters
       local tV = GLOB_CONFIG.VALDFS
       local sD = string.GetPathFromFilename(sName)
@@ -3883,7 +3883,8 @@ function luapad.SaveAsScript(vTre)
       else
         luapad.SetStatus("luapad.save.readonly", "STAT_WR", oB, sN)
       end
-    end, nil, "Save", "Cancel"
+    end,
+    "Cancel"
   )
 end
 
@@ -3962,7 +3963,7 @@ function luapad.DeleteScript(vTre)
 
   luapad.ShowConfirmDialog(
     "Confirm deletion of the file: ".. tS.Path .. tS.Name, nil,
-    function()
+    "Delete", function()
       local sD, sN = tS.Path, tS.Name
       local bB, sB, oB = luapad.GetPath(sD)
 
@@ -3995,7 +3996,8 @@ function luapad.DeleteScript(vTre)
       else
         luapad.SetStatus("luapad.delete.readonly", "STAT_WR", oB, sN)
       end
-    end, nil, "Delete", "Cancel"
+    end,
+    "Cancel"
   )
 end
 
