@@ -820,6 +820,7 @@ if (SERVER) then
   if (luapad.forcedownload) then
     AddCSLuaFile("autorun/luapad.lua")
     AddCSLuaFile("vgui/luapad_editor.lua")
+    AddCSLuaFile("vgui/luapad_hexview.lua")
     AddCSLuaFile("luapad/syntax_globals.lua")
   end
 
@@ -1441,7 +1442,8 @@ function luapad.Toggle()
   luapad.AddToolbarSpacer()
   luapad.AddToolbarItem("Execute / Execute menu", "script_lightning", luapad.RunScriptClient , luapad.OpenExecuteMenu)
   luapad.AddToolbarItem("Refresh / Refresh menu", "page_refresh"    , luapad.RefreshTabActive, luapad.OpenRefreshMenu)
-  luapad.AddToolbarItem("Close / Close menu"    , "page_delete"     , luapad.CloseTabActive  , luapad.OpenCloseMenu)
+  luapad.AddToolbarItem("Hex view / Hex panel"  , "application_xp_terminal", luapad.SetHexMode, luapad.OpenHex)
+  luapad.AddToolbarItem("Close / Close menu"    , "page_delete"     , luapad.CloseTabActive  , luapad.OpenCloseMenu) 
   luapad.AddToolbarSpacer()
   luapad.AddToolbarItem("Settings user / Settings admin", "cog", luapad.OpenSettingsUser, luapad.OpenSettingsAdmin)
   luapad.AddToolbarItem("Change font / Font menu", "style", luapad.SetFontEntry, luapad.OpenFontMenu)
@@ -2438,8 +2440,9 @@ end
  * wrap > Wrap the text to the next virtual line
  * gwid > Gutter width when not provided uses global
  * shpg > Show paragraph forced when adding the tab
+ * hexm > Open the tab in hex view with the raw contents
 ]]
-function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wrap, gwid, shpg)
+function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wrap, gwid, shpg, hexm)
   if(SERVER) then return end
 
   local sNam = (luapad.IsHere(name) and tostring(name or "") or GLOB_CONFIG.FMNAME:format(0))
@@ -2539,6 +2542,7 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
    * Retrieves the text from this tab
   ]]
   function pTab:GetContents()
+    if(IsValid(self.HexView)) then return self.HexView:GetBytes() end
     local pT = self:GetTextArea()
     if(not IsValid(pT)) then return "" end
     return (pT:GetText() or "") -- Tabs are kept as real tabs
@@ -2548,6 +2552,7 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
    * Retrieves the text from this tab
   ]]
   function pTab:SetContents(sC)
+    if(IsValid(self.HexView)) then self.HexView:SetBytes(sC); return end
     local pT = self:GetTextArea()
     if(not IsValid(pT)) then return end
     pT:SetText(tostring(sC or "")) -- The editor renders tabs itself
@@ -2627,6 +2632,13 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
     local sIn, sOp = pIn:AddSubMenu("Font")
     sOp:SetIcon(luapad.ToIcon("style"))
     luapadAttachFontMenu(sIn, self)
+    -- View > Hex view inside the tab or in the side panel
+    local pO = pIn:AddOption("Hex view", function() luapad.SetHexMode(self) end)
+    pO:SetImage(luapad.ToIcon(IsValid(self.HexView) and "application_xp_terminal" or "application_view_detail"))
+    pO:SetTooltip("Hold Shift to load the raw bytes from disk")
+    pO = pIn:AddOption("Hex panel", function() luapad.OpenHex(self) end)
+    pO:SetImage(luapad.ToIcon("application_side_expand"))
+    pO:SetTooltip("Hold Shift to load the raw bytes from disk")
 
     -- Settings changes per tab
     local pIn, pOp = pMenu:AddSubMenu("Settings")
@@ -2647,6 +2659,9 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
   pSheet:InvalidateLayout()
 
   luapad.SetThemeEntry(pTab, sTem)
+
+  -- Restore hex view using the raw contents, not the editor round trip
+  if(tobool(hexm)) then luapad.SetHexMode(pTab, true, sCon) end
 
   return pTab
 end
@@ -3819,6 +3834,216 @@ function luapad.SaveScript(vTre)
   else
     luapad.SetStatus("luapad.save.readonly", "STAT_WR", oB, sN)
   end
+end
+
+-- Reads the file of a tab exactly as it is on disk
+local function luapadReadTabFile(pT)
+  local tS = pT:GetStreamInfo()
+  local bB, sB, oB = luapad.GetPath(tS.Path)
+  local sR = file.Read((bB and sB or oB)..tS.Name, (bB and "DATA" or "GAME"))
+  if(not sR) then luapad.SetStatus("luapad.hex.no_file", "STAT_WR", tS.Path, tS.Name) end
+  return sR
+end
+
+-- The text view keeps NUL bytes but turns "\r\n" and "\r" into "\n"
+local function luapadIsLossy(pT, sC)
+  return (not IsValid(pT.HexView) and sC:find("\r", 1, true) ~= nil)
+end
+
+--[[
+ * Writes raw bytes to the file of a tab, then reloads the tab with them
+ * Same restrictions as saving from the text view
+]]
+function luapad.SaveBytes(vTre, sC)
+  if(SERVER) then return false end
+  local pS = luapad.PropertySheet
+  if(not IsValid(pS)) then return false end
+  local pT = pS:GetTabSwitch(vTre)
+  if(not IsValid(pT)) then return false end
+  local tS, sC = pT:GetStreamInfo(), tostring(sC or "")
+  local sN = tS.Name
+  local bB, sB, oB = luapad.GetPath(tS.Path)
+  if(not bB) then
+    luapad.SetStatus("luapad.save.readonly", "STAT_WR", oB, sN); return false
+  end
+  if(not canOperateIn(oB)) then
+    luapad.SetStatus("luapad.save.origin", "STAT_ER", oB, sN); return false
+  end
+  if(table.HasValue(RESTRICTED_FILES, oB .. sN)) then
+    luapad.SetStatus("luapad.save.restricted", "STAT_ER", oB, sN); return false
+  end
+  local sF = (sB .. sN)
+  file.CreateDir(sB); file.Write(sF, sC)
+  if(file.Size(sF, "DATA") ~= string.len(sC)) then
+    luapad.SetStatus("luapad.save.fail", "STAT_ER", oB, sN); return false
+  end
+  pT:SetContents(sC) -- Both views show what is on disk now
+  if(luapadIsLossy(pT, sC)) then
+    luapad.SetStatus("luapad.hex.lossy", "STAT_WR", oB, sN)
+  else
+    luapad.SetStatus("luapad.hex.saved", "STAT_OK", oB, sN, #sC)
+  end
+  return true
+end
+
+--[[
+ * Toggles the hex view inside a tab
+ * vTre > Tab reference. Defaults to the active tab
+ * bOn  > Force a state. When nil the state is toggled
+ * sRaw > Raw bytes to load. Otherwise Shift reads the file, else the tab text
+]]
+function luapad.SetHexMode(vTre, bOn, sRaw)
+  if(SERVER) then return end
+  local pS = luapad.PropertySheet
+  if(not IsValid(pS)) then return end
+  local pT = pS:GetTabSwitch(vTre)
+  if(not IsValid(pT)) then return end
+  local pA = pT:GetTextArea()
+  if(not IsValid(pA)) then return end
+  local tS, pH = pT:GetStreamInfo(), pT.HexView
+  if(bOn == nil) then bOn = not IsValid(pH) end
+  if(bOn) then
+    if(IsValid(pH)) then return end
+    local sC = sRaw
+    if(sC == nil and (input.IsKeyDown(KEY_LSHIFT) or input.IsKeyDown(KEY_RSHIFT))) then
+      sC = luapadReadTabFile(pT)
+    end
+    if(sC == nil) then sC = pT:GetContents() end -- Hex is off, so this is the tab text
+    pH = vgui.Create("DLuapadHexView", pA)
+    if(not IsValid(pH)) then return end
+    pH.Overlay, pH.Tab = true, pT
+    pH:SetBytes(sC)
+    pH:MoveToFront()
+    pH.OnMenu = function(self, pMenu)
+      pMenu:AddSpacer()
+      pMenu:AddOption("Text view", function() luapad.SetHexMode(pT, false) end)
+        :SetImage(luapad.ToIcon("page_white_text"))
+    end
+    pH.Input:RequestFocus()
+    pT.HexView, tS.Hexm = pH, true
+    luapad.SetStatus("luapad.hex.on", "STAT_OK", tS.Path, tS.Name, #sC)
+  else
+    if(not IsValid(pH)) then return end
+    local sC = pH:GetBytes()
+    pH:Remove(); pT.HexView, tS.Hexm = nil, false
+    pT:SetContents(sC)
+    if(luapadIsLossy(pT, sC)) then
+      luapad.SetStatus("luapad.hex.lossy", "STAT_WR", tS.Path, tS.Name)
+    else
+      luapad.SetStatus("luapad.hex.off", "STAT_OK", tS.Path, tS.Name)
+    end
+  end
+end
+
+function luapad.CloseHex()
+  if(SERVER) then return end
+  local pB = luapad.HexArea
+  if(IsValid(pB)) then pB:Remove() end
+  luapad.HexArea = nil
+end
+
+--[[
+ * Opens the hex side panel for a tab, placed like the file browser
+ * vTre > Tab reference. Defaults to the active tab
+ * Hold Shift to load the raw bytes from disk instead of the tab text
+]]
+function luapad.OpenHex(vTre)
+  if(SERVER) then return end
+  local pS = luapad.PropertySheet
+  if(not IsValid(pS)) then return end
+  local pT = pS:GetTabSwitch(vTre)
+  if(not IsValid(pT)) then luapad.SetStatus("luapad.hex.no_tab", "STAT_WR"); return end
+  local tS, sC = pT:GetStreamInfo(), pT:GetContents()
+  if(input.IsKeyDown(KEY_LSHIFT) or input.IsKeyDown(KEY_RSHIFT)) then
+    sC = (luapadReadTabFile(pT) or sC)
+  end
+
+  luapad.CloseHex()
+
+  -- Same placement as the file browser, using the full golden ratio width
+  local nX, nY = pS:GetPos()
+  local nW, nH = pS:GetSize()
+  local nM = (GLOB_CONFIG.FRACGR * nW)
+  local pBase = vgui.Create("DPanel", luapad.Frame)
+  if(not IsValid(pBase)) then return end
+  luapad.HexArea = pBase
+  pBase:DockPadding(2, 2, 2, 2)
+  pBase:SetPos(nX + (nW - nM), nY + 22)
+  pBase:SetSize(nM, nH - 23)
+
+  -- Close button with the entire span
+  local pClose = vgui.Create("DButton", pBase)
+  if(not IsValid(pClose)) then return end
+  pClose:Dock(LEFT)
+  pClose:SetWide(16)
+  pClose:SetText("X")
+  pClose:SetTooltip("Close")
+  function pClose:DoClick() luapad.CloseHex() end
+
+  -- File name, modified flag and size
+  local pHead = vgui.Create("DLabel", pBase)
+  if(not IsValid(pHead)) then return end
+  pHead:Dock(TOP)
+  pHead:SetTall(18)
+  pHead:DockMargin(4, 0, 0, 2)
+
+  local pHex = vgui.Create("DLuapadHexView", pBase)
+  if(not IsValid(pHex)) then return end
+  pHex:Dock(FILL)
+  pHex.Tab = pT
+  pHex:SetBytes(sC)
+
+  local function setHead()
+    local sA = GLOB_CONFIG.FFDRPT:format(tS.Path, tS.Name)
+    pHead:SetText(sA..(pHex.Modified and " *" or "").."  ("..#pHex.Bytes.." bytes)")
+  end
+
+  -- Follow the active tab highlight and close together with the bound tab
+  function pBase:Paint(w, h)
+    local cB = pHex:GetColor("gui.rowlinebar")
+    if(not cB) then return end
+    surface.SetDrawColor(cB:Unpack())
+    surface.DrawRect(0, 0, w, h)
+  end
+  function pBase:Think()
+    if(not IsValid(pT)) then luapad.CloseHex(); return end
+    local cN = pHex:GetColor("gui.rownumbers")
+    if(cN) then pHead:SetTextColor(cN) end
+  end
+
+  pHex.OnChanged = setHead
+  pHex.OnSave = function(self) -- Ctrl+S writes the bytes straight to the file
+    if(luapad.SaveBytes(pT, self:GetBytes())) then self.Modified = false; setHead() end
+    self.Input:RequestFocus()
+  end
+  pHex.OnMenu = function(self, pMenu)
+    pMenu:AddSpacer()
+    pMenu:AddOption("Save to file", function() self:OnSave() end)
+      :SetImage(luapad.ToIcon("disk"))
+    pMenu:AddOption("Apply to tab", function()
+      local sB = self:GetBytes()
+      local bL = luapadIsLossy(pT, sB)
+      pT:SetContents(sB); self.Modified = false; setHead()
+      luapad.SetStatus(bL and "luapad.hex.lossy" or "luapad.hex.applied",
+        bL and "STAT_WR" or "STAT_OK", tS.Path, tS.Name)
+      self.Input:RequestFocus()
+    end):SetImage(luapad.ToIcon("page_go"))
+    pMenu:AddOption("Reload from tab", function()
+      self:SetBytes(pT:GetContents()); setHead()
+    end):SetImage(luapad.ToIcon("arrow_refresh"))
+    pMenu:AddOption("Reload from disk", function()
+      local sR = luapadReadTabFile(pT)
+      if(sR) then self:SetBytes(sR); setHead() end
+    end):SetImage(luapad.ToIcon("arrow_down"))
+    pMenu:AddSpacer()
+    pMenu:AddOption("Close", function() luapad.CloseHex() end)
+      :SetImage(luapad.ToIcon("cross"))
+  end
+
+  setHead()
+  pHex.Input:RequestFocus()
+  luapad.SetStatus("luapad.hex.panel", "STAT_OK", tS.Path, tS.Name, #sC)
+  return pHex
 end
 
 function luapad.SaveAsScript(vTre)
