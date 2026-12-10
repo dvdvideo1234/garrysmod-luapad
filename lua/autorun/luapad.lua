@@ -968,11 +968,11 @@ end
 
 --[[
  * Shows a standard confirmation dialog window
- * sMsg > The message being send to the user
+ * sMsg > The already translated message being send to the user
  * sTxt > Enable text entry and fill it with this value
  * ...  > Button pairs in order: label, function (the function is optional)
+ *        Labels are already translated by the caller
  *        Option 1 also runs when Enter is pressed in the text entry
- *        Fewer than two options are filled with OK and Cancel
 ]]
 function luapad.ShowConfirmDialog(sMsg, sTxt, ...)
   if(SERVER) then return end
@@ -982,13 +982,11 @@ function luapad.ShowConfirmDialog(sMsg, sTxt, ...)
   for iD = 1, tA.n, 2 do
     tB[#tB + 1] = {L = tA[iD], F = tA[iD + 1]}
   end
-  tB[1] = tB[1] or {}; tB[1].L = (tB[1].L or "#dialog.ok")
-  tB[2] = tB[2] or {}; tB[2].L = (tB[2].L or "#dialog.cancel")
 
   local pFrame = vgui.Create("DFrame")
   if(not IsValid(pFrame)) then return end
 
-  pFrame:SetTitle(GLOB_CONFIG.ADDONN[1])
+  pFrame:SetTitle(language.GetPhrase("luapad.dialog.title"):format(GLOB_CONFIG.ADDONN[1]))
   pFrame:SetDraggable(false)
   pFrame:ShowCloseButton(false)
   pFrame:SetBackgroundBlur(true)
@@ -1003,7 +1001,7 @@ function luapad.ShowConfirmDialog(sMsg, sTxt, ...)
   local pMesg = vgui.Create("DLabel", pSors)
   if(not IsValid(pMesg)) then return end
 
-  pMesg:SetText(sMsg or "<Message text here>")
+  pMesg:SetText(tostring(sMsg or ""))
   pMesg:SizeToContents()
   pMesg:SetContentAlignment(5)
   pMesg:SetTextColor(color_white)
@@ -1338,17 +1336,17 @@ function luapad.Toggle()
     if(IsValid(pN)) then
       local tS = pN:GetPanel():GetStreamInfo()
       local sA = GLOB_CONFIG.FFDRPT:format(tS.Path, tS.Name)
-      luapad.Frame:SetTitle(sN .. " - " .. sA)
+      luapad.Frame:SetTitle(sN .. ": " .. sA)
     elseif(IsValid(pO)) then
       local tS = pO:GetPanel():GetStreamInfo()
       local sA = GLOB_CONFIG.FFDRPT:format(tS.Path, tS.Name)
-      luapad.Frame:SetTitle(sN .. " - " .. sA)
+      luapad.Frame:SetTitle(sN .. ": " .. sA)
     else
       local pA = self:GetTabSwitch()
       if(not IsValid(pA)) then return end
       local tS = pA:GetPanel():GetStreamInfo()
       local sA = GLOB_CONFIG.FFDRPT:format(tS.Path, tS.Name)
-      luapad.Frame:SetTitle(sN .. " - " .. sA)
+      luapad.Frame:SetTitle(sN .. ": " .. sA)
     end
   end
 
@@ -1358,7 +1356,7 @@ function luapad.Toggle()
     local sN = GLOB_CONFIG.ADDONN[1]
     local tS = pA:GetPanel():GetStreamInfo()
     local sA = GLOB_CONFIG.FFDRPT:format(tS.Path, tS.Name)
-    luapad.Frame:SetTitle(sN .. " - " .. sA)
+    luapad.Frame:SetTitle(sN .. ": " .. sA)
   end
 
   function luapad.PropertySheet:GetTabIndex(vTre, iOrg, bNop)
@@ -1844,9 +1842,9 @@ local function luapadAttachThemeMenu(pMenu, vTre)
   -- Export the current theme to a file
   pMenu:AddOption("Export", function()
     luapad.ShowConfirmDialog(
-      "You are about to save a theme under ["..tD[1].."], please enter the desired name.",
+      language.GetPhrase("luapad.dialog.theme.export"):format(tD[1]),
       tD[2],
-      "Save", function(sName)
+      language.GetPhrase("luapad.dialog.button.save"), function(sName)
         -- Configure parameters
         local tV = GLOB_CONFIG.VALDFS
         local sN = string.GetFileFromFilename(sName)
@@ -1866,7 +1864,7 @@ local function luapadAttachThemeMenu(pMenu, vTre)
         -- Everything is valid so write the theme
         luapad.SaveThemeFile(pT, sN)
       end,
-      "Cancel"
+      language.GetPhrase("luapad.dialog.button.cancel")
     )
   end):SetImage(luapad.ToIcon("picture_save"))
   -- Invert theme custom colors
@@ -3210,15 +3208,15 @@ function luapad.SaveThemeFile(vTre, sN, bOvr)
     luapad.SetStatus("luapad.theme.save_ok", "STAT_OK", oB, sF)
   else
     luapad.ShowConfirmDialog(
-      "The theme already exists. Keep the same name to replace or choose a different name.",
+      language.GetPhrase("luapad.dialog.theme.exists"),
       sN, -- Fill the textbox with the current name
-      "Save", function(sName)
+      language.GetPhrase("luapad.dialog.button.save"), function(sName)
         -- Same name: replace confirmed
         local sU = string.StripExtension(tostring(sName or ""))
         -- Different name: validate it and ask again if it also exists
         luapad.SaveThemeFile(pT, sU, (sU == sN))
       end,
-      "Cancel"
+      language.GetPhrase("luapad.dialog.button.cancel")
     )
   end
 end
@@ -3833,10 +3831,10 @@ function luapad.SaveAsScript(vTre)
   local tS = pT:GetStreamInfo()
 
   luapad.ShowConfirmDialog(
-    "You are about to save a file, please enter the desired filename.",
+    language.GetPhrase("luapad.dialog.file.saveas"),
     tS.Path .. tS.Name,
     -- The dialog function which handles the input
-    "Save", function(sName)
+    language.GetPhrase("luapad.dialog.button.save"), function(sName)
       -- Configure parameters
       local tV = GLOB_CONFIG.VALDFS
       local sD = string.GetPathFromFilename(sName)
@@ -3884,7 +3882,7 @@ function luapad.SaveAsScript(vTre)
         luapad.SetStatus("luapad.save.readonly", "STAT_WR", oB, sN)
       end
     end,
-    "Cancel"
+    language.GetPhrase("luapad.dialog.button.cancel")
   )
 end
 
@@ -3962,8 +3960,8 @@ function luapad.DeleteScript(vTre)
   local tS = pT:GetStreamInfo()
 
   luapad.ShowConfirmDialog(
-    "Confirm deletion of the file: ".. tS.Path .. tS.Name, nil,
-    "Delete", function()
+    language.GetPhrase("luapad.dialog.file.delete"):format(tS.Path, tS.Name), nil,
+    language.GetPhrase("luapad.dialog.button.delete"), function()
       local sD, sN = tS.Path, tS.Name
       local bB, sB, oB = luapad.GetPath(sD)
 
@@ -3997,7 +3995,7 @@ function luapad.DeleteScript(vTre)
         luapad.SetStatus("luapad.delete.readonly", "STAT_WR", oB, sN)
       end
     end,
-    "Cancel"
+    language.GetPhrase("luapad.dialog.button.cancel")
   )
 end
 
