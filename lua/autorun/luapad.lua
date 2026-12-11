@@ -19,7 +19,7 @@ local GLOB_CONFIG = {
   FMQUOT = "\"%s\"", -- Format something to put it in double quotes
   PATENM = "^[A-Z_]+$", -- General pattern matching a enumeration key
   PATTKN = "^[a-zA-Z_][a-zA-Z0-9_]*$", -- Key must be a single identifier token
-  DELIMS = {V = "|", I = "\t", S = "_", N = "[\r\n]+", R = "\r\n?", L = "\n"}, -- Symbols for separators
+  DELIMS = {V = "|", I = "\t", S = "_", N = "[\r\n]+", R = "\r\n?", L = "\n", T = "[\t\r\n]+"},
   TEMSRC = {N = "!", S = "#", F = "@"}, -- Symbols controlling the theme source
   ADDFON = {B = "resource/fonts/%s", V = "^[a-z0-9_.]+$"}, -- Where should the addon load the fonts
   ADDONN = {"Luapad", "luapad"}, -- Generic addon name used for messages and hashes
@@ -201,7 +201,7 @@ local FMSYNTAX_HILIGHT = {
 
 local PATPATH_CONVERT = {
   {GLOB_CONFIG.DELIMS.V.."+", ""},
-  {GLOB_CONFIG.DELIMS.I.."+", ""},
+  {GLOB_CONFIG.DELIMS.T.."+", ""},
   {"[\\/]+", "/"}, {"[%.]+/", ""},
   {"/%.+/" , "/"}, {"^%.+/" , ""},
   {"^%.+"  , "" }, {"%.+$"  , ""},
@@ -667,7 +667,7 @@ local function luapadSetSyntaxGlobals(bForce)
   if(bE and not bA and not bForce) then return true end
 
   -- In-memory buffer with the same Write method as a file handle
-  local fS = {Write = function(self, row) table.insert(self, row) end}
+  local fS = {Write = function(self, row) table.insert(self, tostring(row or "")) end}
 
   local bS, sE = pcall(function()
     -- Allocate placeholders for registry elements
@@ -1826,9 +1826,10 @@ function luapad.SetTabLabel(vTre, sL)
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
   local tS = pT:GetStreamInfo()
+  local sD = GLOB_CONFIG.DELIMS.T
   -- Tabs and new lines are separators in the saved tabs file
-  local sL = tostring(sL or ""):gsub("[\t\r\n]+", " "):Trim()
-  if(sL == "" or sL == tS.Name) then
+  local sL = tostring(sL or ""):gsub(sD, " "):Trim()
+  if(luapad.IsHere(sL) or sL == tS.Name) then
     tS.Term = nil -- Back to the file name
     luapad.SetStatus("luapad.tabs.label_clear", "STAT_OK", tS.Name)
   else
