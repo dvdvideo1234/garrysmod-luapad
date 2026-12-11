@@ -17,11 +17,11 @@ local GLOB_CONFIG = {
   MAXMSL = 60000, -- As the maximum write string limit is 65532
   TIMSFM = {D = "%y/%m/%d", T = "%H:%M:%S"}, -- General timestamp format
   FMQUOT = "\"%s\"", -- Format something to put it in double quotes
-  PATENM = "[A-Z_]+", -- General pattern matching a enumeration key
+  PATENM = "^[A-Z_]+$", -- General pattern matching a enumeration key
   PATTKN = "^[a-zA-Z_][a-zA-Z0-9_]*$", -- Key must be a single identifier token
   DELIMS = {V = "|", I = "\t", S = "_", N = "[\r\n]+", R = "\r\n?", L = "\n"}, -- Symbols for separators
   TEMSRC = {N = "!", S = "#", F = "@"}, -- Symbols controlling the theme source
-  ADDFON = {B = "resource/fonts/%s", V = "[a-z0-9.]+"}, -- Where should the addon load the fonts
+  ADDFON = {B = "resource/fonts/%s", V = "^[a-z0-9_.]+$"}, -- Where should the addon load the fonts
   ADDONN = {"Luapad", "luapad"}, -- Generic addon name used for messages and hashes
   DATADR = {"data/", "luapad/"}, -- General data directory used in the entire application
   SAVTAB = {"settings/", "saved_tabs.txt"}, -- Saved tabs configuration from stream info
@@ -38,7 +38,7 @@ local GLOB_CONFIG = {
   KEYMTR = setmetatable({}, {__mode = "k"}), -- Weak keys, no cleanup needed
   PRESND = {OK = "ambient/water/drip%s.wav", WR = "ambient/energy/spark%s.wav", ER = "ambient/energy/zap%s.wav"},
   DATFMT = "%Y-%m-%d %H:%M:%S", -- Date and time general format
-  CFLAGS = bit.bor(FCVAR_ARCHIVE, FCVAR_PRINTABLEONLY, FCVAR_USERINFO),
+  CFLAGS = bit.bor(FCVAR_ARCHIVE, FCVAR_PRINTABLEONLY),
   RFLAGS = bit.bor(FCVAR_ARCHIVE, FCVAR_PRINTABLEONLY, FCVAR_REPLICATED, FCVAR_NOTIFY)
 }
 
@@ -63,6 +63,7 @@ for sS, sF in pairs(GLOB_CONFIG.PRESND) do
 end
 
 -- They can still do cs lua if you don't have 'sv_allowcslua 0'!!!
+local VAR_CSL = GetConVar("sv_allowcslua")
 local VAR_ADM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_adminonly",  1, GLOB_CONFIG.RFLAGS, "Makes the luapad addon admin usable only", 0, 1)
 local VAR_EDT = CreateConVar(GLOB_CONFIG.ADDONN[2].."_endataorg",  1, GLOB_CONFIG.RFLAGS, "File operation in the whole data folder", 0, 1)
 local VAR_GAM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_engameorg",  1, GLOB_CONFIG.RFLAGS, "File operation in the whole game folder", 0, 1)
@@ -155,14 +156,15 @@ local ENABLE_FOLDER = {
 }
 
 local RESTRICTED_FILES = {
-  table.concat(GLOB_CONFIG.DATADR).."welcome.txt",
-  table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SAVTAB),
-  table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("cl"),
-  table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("sv"),
-  "addons/luapad/"..table.concat(GLOB_CONFIG.DATADR).."welcome.txt",
-  "addons/luapad/"..table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SAVTAB),
-  "addons/luapad/"..table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("cl"),
-  "addons/luapad/"..table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("sv"),
+  [(table.concat(GLOB_CONFIG.DATADR).."welcome.txt"):lower()] = true,
+  [(table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SAVTAB)):lower()] = true,
+  [(table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("cl")):lower()] = true,
+  [(table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("sv")):lower()] = true,
+  -- Relative to the addons folder if the files exists on a cloned local repository
+  [("addons/luapad/"..table.concat(GLOB_CONFIG.DATADR).."welcome.txt"):lower()] = true,
+  [("addons/luapad/"..table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SAVTAB)):lower()] = true,
+  [("addons/luapad/"..table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("cl")):lower()] = true,
+  [("addons/luapad/"..table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("sv")):lower()] = true,
 }
 
 local FMSYNTAX_HILIGHT = {
@@ -200,7 +202,8 @@ local FMSYNTAX_HILIGHT = {
 local PATPATH_CONVERT = {
   {GLOB_CONFIG.DELIMS.V.."+", ""},
   {GLOB_CONFIG.DELIMS.I.."+", ""},
-  {"[\\/]+", "/"}, {"%.%./" , ""},
+  {"[\\/]+", "/"}, {"[%.]+/", ""},
+  {"/%.+/" , "/"}, {"^%.+/" , ""},
   {"^%.+"  , "" }, {"%.+$"  , ""},
   {"^[/]+" , "" }, {"[/]+$" , ""}, Divr = "/",
   Save = {GLOB_CONFIG.DELIMS.I.."+", ""},
@@ -274,6 +277,19 @@ function luapad.ToIcon(sIco)
 end
 
 --[[
+ * Centralized theme directory
+ * sN > Bare theme name (no extension). Pass "*" for a file.Find mask
+ * Returns: Display path, DATA relative path, file name
+]]
+function luapad.GetThemeDir(sN)
+  local tD, tM = GLOB_CONFIG.DATADR, GLOB_CONFIG.THMDEF
+  local oB = table.concat(tD)..tM[1] -- data/luapad/themes/
+  local sB = tD[2]..tM[1]            -- luapad/themes/
+  local sF = tostring(sN or tM[2])..".txt"
+  return oB, sB, sF
+end
+
+--[[
  * Protects from spam messages
 ]]
 local function canReplyTo(pUser)
@@ -293,6 +309,17 @@ local function luapadIsAdmin(oU, bS)
   if(not oU:IsPlayer()) then return false end
   if(bS) then return oU:IsSuperAdmin() end
   return oU:IsAdmin()
+end
+
+--[[
+ * Checks whenever the file is restricted
+ * sF > Fill file path to check against low hashes
+]]
+local function canRestrict(sF)
+  local sF = tostring(sF or ""):lower()
+  local bR = RESTRICTED_FILES[sF]
+  if(bR ~= nil) then return bR end
+  return false -- File not present
 end
 
 --[[
@@ -488,11 +515,17 @@ end
 
 local function runScriptHandler(sCon, sID, aSta, bSkp)
   if(SERVER) then return end
-  if(not (bSkp or canUserAccess(LocalPlayer()))) then return end
-
+  if(not bSkp) then -- Server broadcasts are already authorized
+    local pUser = LocalPlayer()
+    if(not canUserAccess(pUser)) then return end
+    -- Only non-super-admins in multiplayer are bound by sv_allowcslua
+    if(not (game.SinglePlayer() or luapadIsAdmin(pUser, true) or VAR_CSL:GetBool())) then
+      aSta(language.GetPhrase("luapad.execute.svclua"), "COMS_ER"); return
+    end -- Client side lua is disabled on the server
+  end
   local oR = CompileString(sCon, sID, false)
   if(isfunction(oR)) then -- Compiled successfully
-    local bS, sE = pcall(oR)
+    local bS, sE = xpcall(oR, debug.traceback)
     if bS then -- The code executes successfully
       aSta(language.GetPhrase("luapad.execute.ok"), "COMS_CL", sID)
     else -- The code gives an error at runtime
@@ -549,6 +582,8 @@ function luapad.SetStatus(sFmt, sKey, ...)
       local nF = math.max(((nT > 0) and ((255 * nC) / nT) or 0), 0)
       if(nF == 0) then return end -- Status message disabled
       -- Use the temporary color. Internal is just reference assign
+      -- Shared color object is intentional as the label is removed
+      -- When the label is removed all internals are garbage collected
       cTmc.r, cTmc.g = cDrw.r, cDrw.g
       cTmc.b, cTmc.a = cDrw.b, cDrw.a
       -- Remove the timer in case it is present
@@ -565,7 +600,8 @@ function luapad.SetStatus(sFmt, sKey, ...)
           local cBar = pLab:GetTextColor()
           cBar.a = math.Clamp(cBar.a - nF, 0, 255)
           pLab:SetTextColor(cBar)
-          if (cBar.a == 0) then timer.Remove(sI)
+          -- Increase robustness of float arithmetic
+          if (cBar.a <= 0) then timer.Remove(sI)
             if(IsValid(pLab)) then pLab:Remove() end
           end
         end)
@@ -621,156 +657,161 @@ end
 --[[
  Generates a Lua based syntax highlighting file
 ]]
-local function luapadSetSyntaxGlobals()
+local function luapadSetSyntaxGlobals(bForce)
   -- Generate a syntax highlighting configuration file based on the instance
   local tB, tS = GLOB_CONFIG.DATADR, GLOB_CONFIG.SYNTAX
   if(not file.IsDir(tB[2]..tS[1], "DATA")) then file.CreateDir(tB[2]..tS[1]) end
   local sG = tB[2]..table.concat(tS):format(SERVER and "sv" or "cl")
 
-  -- Check whenever the file has to be renewed and generate it again
   local bE, bA = file.Exists(sG, "DATA"), isAutoRenewDue(sG, "DATA")
-  if(bE and not bA) then return end -- Exists and not auto renewed
+  if(bE and not bA and not bForce) then return true end
 
-  -- Replace the file on the instance
-  local fS = file.Open(sG, "wb", "DATA")
-  if(not fS) then -- The file open attempt has failed
-    luapad.SetConsole("Failed opening globals: %s", "STAT_WR", sG)
-    return -- Exit the routine end report the status
-  end
+  -- In-memory buffer with the same Write method as a file handle
+  local fS = {Write = function(self, row) table.insert(self, row) end}
 
-  -- Allocate placeholders for registry elements
-  local tMeta, tEnum, tPass = {}, {}, {}
-  local tX = FMSYNTAX_HILIGHT.X -- Terminate recurs early
-  local sN, sV = FMSYNTAX_HILIGHT.N, FMSYNTAX_HILIGHT.V
-  local sI, sH = FMSYNTAX_HILIGHT.I, FMSYNTAX_HILIGHT.H
+  local bS, sE = pcall(function()
+    -- Allocate placeholders for registry elements
+    local tMeta, tEnum, tPass = {}, {}, {}
+    local tX = FMSYNTAX_HILIGHT.X -- Terminate recurs early
+    local sN, sV = FMSYNTAX_HILIGHT.N, FMSYNTAX_HILIGHT.V
+    local sI, sH = FMSYNTAX_HILIGHT.I, FMSYNTAX_HILIGHT.H
 
-  local function extractStringKeys(tS, sB)
-    if(not istable(tS)) then return {} end
-    local tK = table.GetKeys(tS)
-    local sP, nD = GLOB_CONFIG.PATTKN, 0
-    for aK, aV in pairs(tK) do
-      if(not (isstring(aV) and aV:find(sP))) then
-        tK[aK] = nil; nD = nD + 1 -- The highlighter can never match this key
+    local function extractStringKeys(tS, sB)
+      if(not istable(tS)) then return {} end
+      local tK = table.GetKeys(tS)
+      local sP, nD = GLOB_CONFIG.PATTKN, 0
+      for aK, aV in pairs(tK) do
+        if(not (isstring(aV) and aV:find(sP))) then
+          tK[aK] = nil; nD = nD + 1 -- The highlighter can never match this key
+        end
       end
+      if(luapad.debugmode and sB and nD > 0) then
+        luapad.SetConsole("Syntax %s skipped %s non-token keys!", "STAT_WR", sB, nD)
+      end
+      return table.ClearKeys(tK, false)
     end
-    if(luapad.debugmode and sB and nD > 0) then
-      luapad.SetConsole("Syntax %s skipped %s non-token keys!", "STAT_WR", sB, nD)
-    end
-    return table.ClearKeys(tK, false)
-  end
 
-   -- Global registry includes itself
-  local function exportSyntax(sB, tS, iD, sK)
-    local iD, nU = math.max((tonumber(iD) or 0), 0), 0
-    if(iD > 5) then return end -- Recursion depth
-    if(tPass[tS]) then return end -- Already registered
-    tPass[tS] = true -- Mark this table as processed
-    local sD = GLOB_CONFIG.DELIMS.V
-    local sP, sK = GLOB_CONFIG.PATENM, tostring(sK or "")
-    local sU, rU = sB:gsub("^.-%[\"", ""):gsub("\"%]$", "")
-    local tK, sC = extractStringKeys(tS, sB), ("\"][\"")
-    local tU, bH, bS = sC:Explode(sU), true, false; nU = (#tU + 1)
-    table.sort(tK, function(u, v) return u < v end)
-    for iE = 1, #tK do -- Loop alphabetically
-      local vK = tK[iE]
-      local vE = tS[vK]
-      local vO = (iD == 0) and vK or (sK..sD..vK)
-      if(isfunction(vE)) then
-        if(bH) then bH = false
-          fS:Write(sB)
-          fS:Write(sH:format(sB))
-          fS:Write("\n")
-        end
-        bS = true
-        fS:Write(sB)
-        fS:Write(sI:format(vK))
-        fS:Write(sV:format("f"))
-        fS:Write("\n")
-      elseif(string.upper(vK) == vK and vK:match(sP)) then
-        if(bH) then bH = false
-          fS:Write(sB)
-          fS:Write(sH:format(sB))
-          fS:Write("\n")
-        end
-        if(rU == 0) then table.insert(tEnum, vK) else
-          tU[nU] = vK; bS = true -- Register local enums
-          table.insert(tEnum, table.concat(tU, sC))
-        end -- Nothing is replaced no keys registered
-      elseif(istable(vE)) then
-        if(not table.IsEmpty(vE) and not tX[vO]) then
+     -- Global registry includes itself
+    local function exportSyntax(sB, tS, iD, sK)
+      local iD, nU = math.max((tonumber(iD) or 0), 0), 0
+      if(iD > 5) then return end -- Recursion depth
+      if(tPass[tS]) then return end -- Already registered
+      tPass[tS] = true -- Mark this table as processed
+      local sD = GLOB_CONFIG.DELIMS.V
+      local sP, sK = GLOB_CONFIG.PATENM, tostring(sK or "")
+      local sU, rU = sB:gsub("^.-%[\"", ""):gsub("\"%]$", "")
+      local tK, sC = extractStringKeys(tS, sB), ("\"][\"")
+      local tU, bH = sC:Explode(sU), true; nU = (#tU + 1)
+      table.sort(tK, function(u, v) return u < v end)
+      for iE = 1, #tK do -- Loop alphabetically
+        local vK = tK[iE]
+        local vE = tS[vK]
+        local vO = (iD == 0) and vK or (sK..sD..vK)
+        if(isfunction(vE)) then
           if(bH) then bH = false
             fS:Write(sB)
             fS:Write(sH:format(sB))
             fS:Write("\n")
           end
-          local bF = exportSyntax(sB..sI:format(vK), vE, iD + 1, vO)
+          fS:Write(sB)
+          fS:Write(sI:format(vK))
+          fS:Write(sV:format("f"))
+          fS:Write("\n")
+        elseif(istable(vE)) then
+          if(not table.IsEmpty(vE) and not tX[vO]) then
+            if(bH) then bH = false
+              fS:Write(sB)
+              fS:Write(sH:format(sB))
+              fS:Write("\n")
+            end
+            exportSyntax(sB..sI:format(vK), vE, iD + 1, vO)
+          end
+        elseif(string.upper(vK) == vK and vK:match(sP)) then
+          if(bH) then bH = false
+            fS:Write(sB)
+            fS:Write(sH:format(sB))
+            fS:Write("\n")
+          end
+          if(rU == 0) then table.insert(tEnum, vK) else
+            tU[nU] = vK -- Register local enums
+            table.insert(tEnum, table.concat(tU, sC))
+          end -- Nothing is replaced no keys registered
         end
       end
     end
-    return bS
-  end
 
-  fS:Write("-- This is an automatically generated cache file on the server-side\n")
-  fS:Write("-- The content includes global functions, meta-tables, and enumerations\n")
-  fS:Write("-- Don't touch it, or you'll probably mess up your syntax highlighting\n")
-  fS:Write("-- The timestamp of this generated file is ["..os.date(GLOB_CONFIG.DATFMT).."]\n")
+    fS:Write("-- This is an automatically generated cache file on the "..(SERVER and "server" or "client").."\n")
+    fS:Write("-- The content includes global functions, meta-tables, and enumerations\n")
+    fS:Write("-- Don't touch it, or you'll probably mess up your syntax highlighting\n")
+    fS:Write("-- The timestamp of this generated file is ["..os.date(GLOB_CONFIG.DATFMT).."]\n")
 
-  fS:Write("\n-- Global functions and libraries\n\n")
-  local tK = extractStringKeys(_G) -- Global registry includes itself
-  table.sort(tK, function(u, v) return u < v end); exportSyntax(sN, _G)
+    fS:Write("\n-- Global functions and libraries\n\n")
+    exportSyntax(sN, _G) -- Global registry includes itself
 
-  local nE = #tEnum
-  if(nE > 0) then
-    fS:Write("\n-- Enumerations\n\n")
-    table.sort(tEnum, function(u, v) return u < v end)
-    for iE = 1, nE do -- Loop alphabetically
-      local sK = tEnum[iE]
-      fS:Write(sN)
-      fS:Write(sI:format(sK))
-      fS:Write(sV:format("e"))
-      fS:Write("\n")
-    end
-  end
-
-  fS:Write("\n-- Meta-tables\n\n")
-  -- https://wiki.facepunch.com/gmod/Enums/TYPE
-  local sS = "-- Source: [%s][%s]\n"
-  local tK = table.GetKeys(FMSYNTAX_METATYP)
-  table.sort(tK, function(u, v) return u < v end)
-  for iM = 1, #tK do -- Loop alphabetically
-    local sC = tK[iM]
-    local vM = FMSYNTAX_METATYP[sC]
-    if (vM.ID) then -- Type exists in TypeID
-      local mM = FindMetaTable(sC)
-      if(mM and istable(mM)) then
-        local tK, bH = extractStringKeys(mM, sC), true
-        for iK = 1, #tK do
-          local n = tK[iK]
-          local e = mM[n]
-          if (isfunction(e) and not tMeta[n]) then
-            if(bH) then bH = false
-              fS:Write(sS:format(tostring(vM.ID), sC))
-            end
-            fS:Write(sN)
-            fS:Write(sI:format(n))
-            fS:Write(sV:format("m"))
-            fS:Write("\n"); tMeta[n] = true
-          end
-        end; if(not bH) then fS:Write("\n") end
+    local nE = #tEnum
+    if(nE > 0) then
+      fS:Write("\n-- Enumerations\n\n")
+      table.sort(tEnum, function(u, v) return u < v end)
+      for iE = 1, nE do -- Loop alphabetically
+        local sK = tEnum[iE]
+        fS:Write(sN)
+        fS:Write(sI:format(sK))
+        fS:Write(sV:format("e"))
+        fS:Write("\n")
       end
     end
+
+    fS:Write("\n-- Meta-tables\n\n")
+    -- https://wiki.facepunch.com/gmod/Enums/TYPE
+    local sS = "-- Source: [%s][%s]\n"
+    local tK = table.GetKeys(FMSYNTAX_METATYP)
+    table.sort(tK, function(u, v) return u < v end)
+    for iM = 1, #tK do -- Loop alphabetically
+      local sC = tK[iM]
+      local vM = FMSYNTAX_METATYP[sC]
+      if (vM.ID) then -- Type exists in TypeID
+        local mM = FindMetaTable(sC)
+        if(mM and istable(mM)) then
+          local tK, bH = extractStringKeys(mM, sC), true
+          for iK = 1, #tK do
+            local n = tK[iK]
+            local e = mM[n]
+            if (isfunction(e) and not tMeta[n]) then
+              if(bH) then bH = false
+                fS:Write(sS:format(tostring(vM.ID), sC))
+              end
+              fS:Write(sN)
+              fS:Write(sI:format(n))
+              fS:Write(sV:format("m"))
+              fS:Write("\n"); tMeta[n] = true
+            end
+          end; if(not bH) then fS:Write("\n") end
+        end
+      end
+    end
+
+    local sQ, sD = GLOB_CONFIG.FMQUOT, GLOB_CONFIG.DATADR[1]
+    local sP = sQ:format(GLOB_CONFIG.FFDRPT:format(sD..sG, ""))
+    local sC = sQ:format("COMS_"..(SERVER and "SV" or "CL"))
+    local sF = sQ:format("Syntax imported: %s")
+    local sT = "luapad.SetConsole(%s, %s, %s)\n"
+    fS:Write("-- Write a console message for the imported syntax\n")
+    fS:Write(sT:format(sF, sC, sP))
+  end)
+
+  if(not bS) then -- The old file on disk is untouched
+    luapad.SetConsole("Syntax generation failed: %s", "STAT_ER", sE)
+    return false
   end
 
-  local sQ, sD = GLOB_CONFIG.FMQUOT, GLOB_CONFIG.DATADR[1]
-  local sP = sQ:format(GLOB_CONFIG.FFDRPT:format(sD..sG, ""))
-  local sC = sQ:format("COMS_"..(SERVER and "SV" or "CL"))
-  local sF = sQ:format("Syntax imported: %s")
-  local sT = "luapad.SetConsole(%s, %s, %s)\n"
-  fS:Write("-- Write a console message for the imported syntax\n") 
-  fS:Write(sT:format(sF, sC, sP))
-  
-  fS:Flush(); fS:Close()
+  if(#fS == 0) then -- Nothing generated: keep the old file
+    luapad.SetConsole("Syntax generation produced nothing: %s", "STAT_WR", sG)
+    return false
+  end
+
+  file.Write(sG, table.concat(fS))
   luapad.SetConsole("Syntax globals generated: %s", "STAT_OK", sG)
+  return true
 end
 
 --[[
@@ -778,6 +819,13 @@ end
  * Never "GAME", so download/ is never involved
  * The file can only fill luapad._sG and log to the console
  * sR > "cl" or "sv", which realm's tokens the file holds
+ * Client-side syntax: This is generated direly on the client
+ *   machine regardless of a connection to a server or not
+ * Server-side file is supposed to be generated in single
+ *   player because it is very dangerous to be networked via
+ *   remote Lua code execution in the downloads the folder
+ *   The attacker can potentially inject a harmful source code
+ *   That's why server side is generated in SP then loaded if present
  * Return: Boolean success status
 ]]
 local function luapadLoadSyntax(sR)
@@ -793,9 +841,18 @@ local function luapadLoadSyntax(sR)
 end
 
 -- Load the client tokens. When present the server tokens also
-local function luapadSyntaxInit() -- Create an action routine generator
-  luapadSetSyntaxGlobals() -- Client tokens, generated after everything has loaded
-  if(luapadLoadSyntax("cl")) then luapadLoadSyntax("sv") else -- Fallback
+local function luapadSyntaxInit(pPly, sCmd, tArg)
+  local bForce = (sCmd ~= nil) -- Console command forces renewal
+  if(SERVER) then -- The server only produces the file for the SP / listen host client
+    if(not game.IsDedicated()) then luapadSetSyntaxGlobals(bForce) end
+    return
+  end
+  -- Drop stale tokens. Keep the table reference the editor may hold
+  if(luapad._sG) then table.Empty(luapad._sG) end
+  luapadSetSyntaxGlobals(bForce) -- Client tokens, generated after everything has loaded
+  if(luapadLoadSyntax("cl")) then
+    luapadLoadSyntax("sv") -- Present only in SP or on a listen server host
+  else
     include(GLOB_CONFIG.DATADR[2].."syntax_globals.lua") -- Shipped tokens fallback
   end
 end
@@ -807,7 +864,10 @@ else
   hook.Remove("InitPostEntity", GLOB_CONFIG.ADDONN[2]..".SyntaxLoad")
   hook.Add("InitPostEntity", GLOB_CONFIG.ADDONN[2]..".SyntaxLoad", luapadSyntaxInit)
 end
-concommand.Add(GLOB_CONFIG.ADDONN[2].."_syntax_reload", luapadSyntaxInit) -- Console command
+
+if(CLIENT) then
+  concommand.Add(GLOB_CONFIG.ADDONN[2].."_syntax_reload", luapadSyntaxInit) -- Console command
+end
 
 if (SERVER) then
   util.AddNetworkString(GLOB_CONFIG.ADDONN[2]..".Upload")
@@ -887,7 +947,7 @@ if (SERVER) then
 
   net.Receive(GLOB_CONFIG.ADDONN[2]..".Upload",
     function(len, ply)
-      -- Superadmins only. A denied player gets the throttled chat message
+      -- Super-admins only. A denied player gets the throttled chat message
       -- and its payload is never read from the net message
       if(not canUserAccess(ply, true)) then return end
 
@@ -897,7 +957,7 @@ if (SERVER) then
 
       local oR = CompileString(sS, sI, false)
       if(isfunction(oR)) then -- Compiled successfully
-        local bS, sR = pcall(oR)
+        local bS, sR = xpcall(oR, debug.traceback)
         if bS then -- The code executes successfully
           sK, sE, cM, vA = "luapad.execute.ok", "Execute %s successfully!", "COMS_SV", sI
         else -- The code gives an error at runtime
@@ -978,9 +1038,9 @@ function luapad.ShowConfirmDialog(sMsg, sTxt, ...)
   if(SERVER) then return end
 
   -- Collect the button options as label/function pairs
-  local tA, tB = table.Pack(...), {}
-  for iD = 1, tA.n, 2 do
-    tB[#tB + 1] = {L = tA[iD], F = tA[iD + 1]}
+  local tB, tA, nA = {}, table.Pack(...)
+  for iD = 1, nA, 2 do
+    table.insert(tB, {L = tA[iD], F = tA[iD + 1]})
   end
 
   local pFrame = vgui.Create("DFrame")
@@ -1193,6 +1253,10 @@ function luapad.SaveTabs()
   luapad.SetStatus("luapad.tabs.export_ok", "STAT_OK", oB, sN)
 end
 
+--[[
+ * Loads the tabs form the configuration snapshot
+ * If a tab is loaded from the game folder it must be read only
+]]
 function luapad.LoadTabs()
   if(SERVER) then return end
   local pS = luapad.PropertySheet
@@ -1213,14 +1277,16 @@ function luapad.LoadTabs()
   end
   luapad.CloseTabAll() -- The * symbol is invalid for a file name
   local tD = GLOB_CONFIG.DELIMS
-  local tW, aT = tD.N:Explode(sF, true), nil
+  local tW, aT, nS  = tD.N:Explode(sF, true), nil, 0
   for iD = 1, #tW do -- Basically we have one tab on one line
     local tO = tD.I:Explode(tW[iD]) -- Empty lines are excluded
     local bA = (string.sub(tO[1], 1, 1) == "*") -- File name starts with * when active
     if(bA) then tO[1] = string.sub(tO[1], 2, -1) end
     local bB, sB, oB, pT = luapad.GetPath(tO[2])
-    if(tO[1] ~= "" and tO[2] ~= "") then -- No name to identify the file
-      if(bB) then -- Load a tab relative to the data folder
+    if(luapad.IsHere(tO[1]) and luapad.IsHere(tO[2])) then -- No name to identify the file
+      if(not canOperateIn(oB)) then nS = nS + 1 -- Same restriction as the file browser
+        luapad.SetConsole("Saved tab [%s] skipped (restricted): %s%s", "STAT_WR", iD, oB, tO[1])
+      elseif(bB) then -- Load a tab relative to the data folder
         pT = luapad.AddTab(tO[1], file.Read(sB..tO[1], "DATA"), oB, unpack(tO, 3))
       else -- Load a tab relative to the game folder
         pT = luapad.AddTab(tO[1], file.Read(oB..tO[1], "GAME"), oB, unpack(tO, 3))
@@ -1233,7 +1299,12 @@ function luapad.LoadTabs()
     pS:SetActiveTab(aT)
     pS:SetActiveTabToTitle()
   end
-  luapad.SetStatus("luapad.tabs.import_ok", "STAT_OK", oB, sN)
+  -- Show the tab status in case some are skipped
+  if(nS > 0) then
+    luapad.SetStatus("luapad.tabs.load_skip", "STAT_WR", oB, sN, nS)
+  else
+    luapad.SetStatus("luapad.tabs.import_ok", "STAT_OK", oB, sN)
+  end
 end
 
 function luapad.Toggle()
@@ -1744,6 +1815,32 @@ function luapad.GetSizeTabView(vTre)
 end
 
 --[[
+ * Sets or clears the custom tab label (stream info Term)
+ * vTre > The tab to rename (defaults to the active tab)
+ * sL   > New label. Empty or equal to the file name clears it
+]]
+function luapad.SetTabLabel(vTre, sL)
+  if(SERVER) then return end
+  local pS = luapad.PropertySheet
+  if(not IsValid(pS)) then return end
+  local pT = pS:GetTabSwitch(vTre)
+  if(not IsValid(pT)) then return end
+  local tS = pT:GetStreamInfo()
+  -- Tabs and new lines are separators in the saved tabs file
+  local sL = tostring(sL or ""):gsub("[\t\r\n]+", " "):Trim()
+  if(sL == "" or sL == tS.Name) then
+    tS.Term = nil -- Back to the file name
+    luapad.SetStatus("luapad.tabs.label_clear", "STAT_OK", tS.Name)
+  else
+    tS.Term = sL
+    luapad.SetStatus("luapad.tabs.label_set", "STAT_OK", tS.Name, sL)
+  end
+  pT:SetText(tS.Term or tS.Name)
+  pT:InvalidateLayout()
+  pS:InvalidateLayout()
+end
+
+--[[
  * Attaches the view options to a tab menu
  * pMenu > The sub-menu being populated
  * vTre  > The tab the options apply to
@@ -1757,6 +1854,22 @@ local function luapadAttachSettingMenu(pMenu, vTre)
   if(not IsValid(pT)) then return end
   local pA, pO = pT:GetTextArea()
   if(not IsValid(pA)) then return end
+  -- Rename the tab label. Empty restores the file name
+  pO = pMenu:AddOption("Label", function()
+    local tS = pT:GetStreamInfo()
+    luapad.ShowConfirmDialog(
+      language.GetPhrase("luapad.dialog.tab.label"),
+      (tS.Term or tS.Name), -- Prefill with what the tab shows now
+      language.GetPhrase("luapad.dialog.button.save"), function(sName)
+        luapad.SetTabLabel(pT, sName)
+      end,
+      language.GetPhrase("luapad.dialog.button.reset"), function()
+        luapad.SetTabLabel(pT, "") -- Drop the custom label
+      end,
+      language.GetPhrase("luapad.dialog.button.cancel"))
+  end)
+  pO:SetImage(luapad.ToIcon("tag_blue_edit"))
+  pO:SetTooltip("Set a custom tab label. Empty restores the file name")
   -- Trim trailing or leading spaces
   pO = pMenu:AddOption("Trim spaces", function()
     local bSe = input.IsKeyDown(KEY_LSHIFT)
@@ -1841,28 +1954,12 @@ local function luapadAttachThemeMenu(pMenu, vTre)
   local tT = GLOB_CONFIG.TEMSRC
   -- Export the current theme to a file
   pMenu:AddOption("Export", function()
+    local oB, sB, sF = luapad.GetThemeDir()
     luapad.ShowConfirmDialog(
-      language.GetPhrase("luapad.dialog.theme.export"):format(tD[1]),
+      language.GetPhrase("luapad.dialog.theme.export"):format(oB),
       tD[2],
       language.GetPhrase("luapad.dialog.button.save"), function(sName)
-        -- Configure parameters
-        local tV = GLOB_CONFIG.VALDFS
-        local sN = string.GetFileFromFilename(sName)
-        -- Perform parameter check
-        if(not luapad.IsHere(sN)) then
-          luapad.SetStatus("luapad.name.missing", "STAT_ER", sN)
-          return
-        end
-        if(not luapad.IsPath(sN)) then
-          luapad.SetStatus("luapad.name.reserved", "STAT_ER", sN)
-          return
-        end
-        if(sN:match(tV[1])) then
-          luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
-          return
-        end
-        -- Everything is valid so write the theme
-        luapad.SaveThemeFile(pT, sN)
+        luapad.SaveThemeFile(pT, sName) -- Validates the name itself
       end,
       language.GetPhrase("luapad.dialog.button.cancel")
     )
@@ -1926,8 +2023,8 @@ local function luapadAttachThemeMenu(pMenu, vTre)
         luapad.EqualizeThemeTab(pT, sD)
       end):SetImage(luapad.ToIcon("palette"))
   end
-  -- Update the theme via a file luapad/theme/*.txt
-  local tF = file.Find(GLOB_CONFIG.THMDEF[1].."*.txt", "DATA")
+  local oB, sB, sF = luapad.GetThemeDir("*")
+  local tF = file.Find(sB..sF, "DATA")
   if(not tF) then return end -- No files were added
   if(#tF == 0) then return end -- An empty file table
   local pIn, pOp = pMenu:AddSubMenu("File")
@@ -1936,8 +2033,8 @@ local function luapadAttachThemeMenu(pMenu, vTre)
   for iF = 1, #tF do -- Loop and add al files to the menu
     local vF = tF[iF]:gsub("%..*$", "")
     if(luapad.IsHere(vF)) then
-      pIn:AddOption(vF,
-        function() --
+      pIn:AddOption(vF, -- Stripped extension
+        function() -- Populate the menu with files
           local sD = luapad.EncodeTheme(false, tT.F, vF)
           luapad.SetThemeFile(pT, vF)
           pT:GetStreamInfo().Teme = sD
@@ -2418,7 +2515,8 @@ end
 function luapad.GetRownum(sCon)
   local tDem = GLOB_CONFIG.DELIMS -- General delimiter reference
   local sCon = tostring(sCon or "") -- The contents to be extracted
-  return select(2, sCon:gsub(tDem.R, tDem.L):gsub(tDem.L, ""))
+  local nRow = select(2, sCon:gsub(tDem.R, tDem.L):gsub(tDem.L, ""))
+  return (nRow + 1) -- Nine new lines are ten rows (two digits)
 end
 
 --[[
@@ -3166,58 +3264,40 @@ function luapad.SaveThemeFile(vTre, sN, bOvr)
   if(not IsValid(pT)) then return end
   local pA = pT:GetTextArea()
   if(not IsValid(pA)) then return end
-  local tD = GLOB_CONFIG.THMDEF
   local tV = GLOB_CONFIG.VALDFS
-  local sN = tostring(sN or tD[2])
+  local sN = tostring(sN or GLOB_CONFIG.THMDEF[2]) -- Bare name, no extension
   if(not luapad.IsHere(sN)) then
-    luapad.SetStatus("luapad.name.missing", "STAT_ER", sN)
-    return
-  end
+    luapad.SetStatus("luapad.theme.missing", "STAT_ER", sN); return end
   if(not luapad.IsPath(sN)) then
-    luapad.SetStatus("luapad.name.reserved", "STAT_ER", sN)
-    return
-  end
-  if(sN:match(tV[1])) then
-    luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
-    return
-  end
-  local oB, sB, sF = GLOB_CONFIG.DATADR[1]..tD[1], tD[1], sN..".txt"
-  -- If the theme directory is missing, create it
+    luapad.SetStatus("luapad.theme.reserved", "STAT_ER", sN); return end
+  if(sN:match(tV[1]) or sN:find(".", 1, true)) then
+    luapad.SetStatus("luapad.theme.invalid", "STAT_ER", sN); return end
+  local oB, sB, sF = luapad.GetThemeDir(sN)
   if(not file.IsDir(sB, "DATA")) then file.CreateDir(sB) end
-  -- If the file already exists prompt to replace while validating user input
   if(bOvr or not file.Exists(sB..sF, "DATA")) then
-    -- Open the file so the theme can be extracted
-    local fO = file.Open(sB..sF, "wb", "DATA")
-    if(not fO) then -- The file open attempt has failed
-      luapad.SetStatus("luapad.theme.open_fail", "STAT_WR", oB, sF)
-      return -- Exit the routine end report the status
-    end
-    local tK = pA:GetThemeKeys()
-    local tO = {1, 2, 3, 4, 5, 6}
-    local sEx = GLOB_CONFIG.DELIMS.I
-    local tH = pA:GetTable().Highlight
-    for iK = 1, #tK do -- Highlight keys
-      local sK = tK[iK] -- Process a key
-      if(tH[sK]) then tO[1] = sK -- Exists
-        local vC, bB = tH[sK][1], tH[sK][2]
-        tO[2], tO[3], tO[4], tO[5] = vC:Unpack()
-        tO[6] = (bB and "V" or "X") -- Bold
-        fO:Write(table.concat(tO, sEx)); fO:Write("\n")
+    -- Build everything first so an error cannot leave a truncated file
+    local tK, tL = pA:GetThemeKeys(), {}
+    local tH, sEx = pA:GetTable().Highlight, GLOB_CONFIG.DELIMS.I
+    for iK = 1, #tK do local sK = tK[iK]
+      local tE = tH[sK]
+      if(tE) then local nR, nG, nB, nA = tE[1]:Unpack()
+        tL[#tL + 1] = table.concat({sK, nR, nG, nB, nA, (tE[2] and "V" or "X")}, sEx)
       end
-    end; fO:Flush(); fO:Close()
-    luapad.SetStatus("luapad.theme.save_ok", "STAT_OK", oB, sF)
+    end
+    file.Write(sB..sF, table.concat(tL, "\n").."\n")
+    if(file.Exists(sB..sF, "DATA")) then
+      luapad.SetStatus("luapad.theme.save_ok", "STAT_OK", oB, sF)
+    else
+      luapad.SetStatus("luapad.theme.open_fail", "STAT_ER", oB, sF)
+    end
   else
     luapad.ShowConfirmDialog(
-      language.GetPhrase("luapad.dialog.theme.exists"),
-      sN, -- Fill the textbox with the current name
+      language.GetPhrase("luapad.dialog.theme.exists"), sN,
       language.GetPhrase("luapad.dialog.button.save"), function(sName)
-        -- Same name: replace confirmed
-        local sU = string.StripExtension(tostring(sName or ""))
-        -- Different name: validate it and ask again if it also exists
-        luapad.SaveThemeFile(pT, sU, (sU == sN))
+        local sU = tostring(sName or "") -- Passed as typed. Dots are rejected above
+        luapad.SaveThemeFile(pT, sU, (sU == sN)) -- Same name confirms overwrite
       end,
-      language.GetPhrase("luapad.dialog.button.cancel")
-    )
+      language.GetPhrase("luapad.dialog.button.cancel"))
   end
 end
 
@@ -3232,24 +3312,19 @@ function luapad.SetThemeFile(vTre, sN)
   if(not IsValid(pS)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  local tD = GLOB_CONFIG.THMDEF
   local tV = GLOB_CONFIG.VALDFS
-  local sN = tostring(sN or tD[2])
+  local sN = tostring(sN or GLOB_CONFIG.THMDEF[2])
   if(not luapad.IsHere(sN)) then
-    luapad.SetStatus("luapad.name.missing", "STAT_ER", sN)
-    return
-  end
-  if(sN:match(tV[1])) then
-    luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
-    return
-  end
-  local oB, sB, sF = GLOB_CONFIG.DATADR[1]..tD[1], tD[1], sN..".txt"
-  if(not file.IsDir(sB, "DATA")) then file.CreateDir(sB) end
-  -- Open the file so the theme can be extracted
-  local sR = file.Read(sB..sF, "DATA")
+    luapad.SetStatus("luapad.theme.missing", "STAT_ER", sN); return end
+  if(not luapad.IsPath(sN)) then
+    luapad.SetStatus("luapad.theme.reserved", "STAT_ER", sN); return end
+  if(sN:match(tV[1]) or sN:find(".", 1, true)) then
+    luapad.SetStatus("luapad.theme.invalid", "STAT_ER", sN); return end
+  local oB, sB, sF = luapad.GetThemeDir(sN)
+  local sR = file.Read(sB..sF, "DATA") -- Reading never creates folders
   if(not sR) then
     luapad.SetStatus("luapad.theme.file_miss", "STAT_WR", oB, sF)
-    return -- Exit the routine end report the status
+    return
   end
   local pA = pT:GetTextArea()
   if(not IsValid(pA)) then return end
@@ -3258,7 +3333,7 @@ function luapad.SetThemeFile(vTre, sN)
   local tW = sRw:Explode(sR, true)
   local tH = pA:GetTable().Highlight
   for iD = 1, #tW do -- Every line contains token and color
-    local tT = sEx:Explode(tW[iD]) -- Empty lines
+    local tT = sEx:Explode(tW[iD])
     for iT = 1, 6 do tT[iT] = tostring(tT[iT] or ""):Trim() end
     local sT = tT[1] -- Color token to search for
     if(tH[sT]) then -- Color token is present so update
@@ -3333,14 +3408,17 @@ function luapad.IsOpen(name, path)
 
   for iD = 1, nI do
     local tP = tI[iD]
-    local tS = tP.Tab:GetStreamInfo()
-    local sF = tS.Path .. tS.Name
-    local sN, sT = tS.Name, tS.Term
-    if(sPth ~= "") then
-      if(sF == sNam) then return true end
-    else
-      if(sN == sNam) then return true end
-      if(sT == sNam) then return true end
+    local pT = tP.Tab
+    if(IsValid(pT)) then
+      local tS = pT:GetStreamInfo()
+      local sF = tS.Path .. tS.Name
+      local sN, sT = tS.Name, tS.Term
+      if(sPth ~= "") then
+        if(sF == sNam) then return true end
+      else
+        if(sN == sNam) then return true end
+        if(sT == sNam) then return true end
+      end
     end
   end; return false
 end
@@ -3363,15 +3441,14 @@ function luapad.NewTab(cont, path)
     local pA = pS:GetActiveTab()
     local nF = VAR_MXF:GetInt()
     local sF = GLOB_CONFIG.FMNAME
-    local sO = sB .. sF
     local tI, iF = pS:GetItems(), nil
     local sCon = tostring(cont or "")
 
     file.CreateDir(sB)
 
     for iD = 1, nF do
-      local sT, sN = sO:format(iD), sF:format(iD)
-      if (not file.Exists(sT, "DATA") and not luapad.IsOpen(sN)) then
+      local sN = sF:format(iD)
+      if(not file.Exists(sB..sN, "DATA") and not luapad.IsOpen(sN)) then
         iF = iD
         break
       end
@@ -3611,7 +3688,7 @@ function luapad.OpenSearch(sCon)
     local tS = pT:CopyPosition(tT.Start)
     local tC = pT:CopyPosition(tT.Caret)
     local tR, cR, cP = tT.Rows, tC[1], tC[2]
-    local mR, mS, mE -- Match row, start and end. Stays nil when nothing is found
+    local mR, mS, mE, sE -- Match row, start and end. Stays nil when nothing is found
 
     if(bRev) then
       local sR, sP = tS[1], tS[2]
@@ -3624,9 +3701,10 @@ function luapad.OpenSearch(sCon)
         local nLim = (iR == cR) and cP or (nL + 1)
         local lS, lE, iI = nil, nil, 1
         while(iI <= nL) do -- Walk all the matches in the row and remember the last valid one
-          local iS, iE = string.find(sL, sC, iI, bP)
+          local bS, iS, iE = pcall(string.find, sL, sC, iI, bP)
+          if(not bS) then sE = tostring(iS or ""); break end
           if(not iS or iS >= nLim) then break end
-          if(iE < nLim) then lS, lE = iS, iE end
+          if(iE >= iS and iE < nLim) then lS, lE = iS, iE end -- Skip empty matches
           iI = iS + 1 -- Advance by one so overlapping matches are not skipped
         end
         if(lS and lE) then
@@ -3636,15 +3714,22 @@ function luapad.OpenSearch(sCon)
       end
     else
       for iR = cR, pT:GetRownum() do
-        local iS, iE = string.find(tR[iR], sC, cP, bP)
-        if(iS and iE) then
-          mR, mS, mE = iR, iS, iE
-          break -- Drop the loop
-        end; cP = 1 -- Start at the beginning on the next row
+        local sL, iI = tR[iR], cP
+        while(iI <= #sL + 1) do -- Walk the row until a non-empty match
+          local bS, iS, iE = pcall(string.find, sL, sC, iI, bP)
+          if(not bS) then sE = tostring(iS or ""); break end
+          if(not iS) then break end -- Nothing more on this row
+          if(iE >= iS) then mR, mS, mE = iR, iS, iE; break end
+          iI = iS + 1 -- Empty match: step past it and keep looking
+        end
+        if(mR or sE) then break end -- Found or pattern error
+        cP = 1 -- Start at the beginning on the next row
       end
     end
 
-    if(mR) then -- The thing is found so move the caret to mark it
+    if(sE) then
+      luapad.SetStatus("luapad.search.error", "STAT_ER", sE)
+    elseif(mR) then -- The thing is found so move the caret to mark it
       tS[1], tC[1], tS[2], tC[2] = mR, mR, mS, (mE + 1); pT:SetCaret(tC, tS)
       luapad.SetStatus("luapad.search.found", "STAT_OK", sC, mR, mS, mE)
     elseif(bRev) then -- Nothing found backwards, so go to the end of the text
@@ -3794,7 +3879,7 @@ function luapad.SaveScript(vTre)
       luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
       return
     end
-    if (table.HasValue(RESTRICTED_FILES, oB .. sN)) then
+    if(canRestrict(oB .. sN)) then
       luapad.SetStatus("luapad.save.restricted", "STAT_ER", oB, sN)
       return
     end
@@ -3859,7 +3944,7 @@ function luapad.SaveAsScript(vTre)
           luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
           return
         end
-        if (table.HasValue(RESTRICTED_FILES, oB .. sN)) then
+        if(canRestrict(oB .. sN)) then
           luapad.SetStatus("luapad.save.restricted", "STAT_ER", oB, sN)
           return
         end
@@ -3871,9 +3956,16 @@ function luapad.SaveAsScript(vTre)
         -- Check if the file exists
         if file.Exists(sF, "DATA") then
           luapad.SetStatus("luapad.save.ok", "STAT_OK", oB, sN)
-          tS.Path, tS.Name = oB, sN -- Update path and name
+          -- Save As gives the tab a new identity
+          local sE = string.GetExtensionFromFilename(sN)
+          local tE = (sE and ENABLE_EXTENS[sE:lower()] or nil)
+          tS.Path, tS.Name, tS.Term = oB, sN, nil
+          tS.Icon = (tE and tE.Icon or "page_white")
+          -- Drop the old label, refresh the icon
           pT:SetText(sN)
+          pT:SetImage(luapad.ToIcon(tS.Icon))
           pT:SetTooltip(oB..sN)
+          pT:InvalidateLayout()
           pS:SetActiveTab(pT)
         else
           luapad.SetStatus("luapad.save.fail", "STAT_ER", oB, sN)
@@ -3920,7 +4012,7 @@ function luapad.SaveAll()
           luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
           return -- First unsuccessful file
         end
-        if (table.HasValue(RESTRICTED_FILES, oB .. sN)) then
+        if(canRestrict(oB .. sN)) then
           luapad.SetStatus("luapad.save.restricted", "STAT_ER", oB, sN)
           return -- First unsuccessful file
         end
@@ -3978,7 +4070,7 @@ function luapad.DeleteScript(vTre)
           luapad.SetStatus("luapad.delete.missing", "STAT_WR", oB, sN)
           return
         else
-          if (table.HasValue(RESTRICTED_FILES, oB .. sN)) then
+          if(canRestrict(oB .. sN)) then
             luapad.SetStatus("luapad.delete.restricted", "STAT_ER", oB, sN)
             return
           end
