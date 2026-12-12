@@ -19,7 +19,7 @@ local GLOB_CONFIG = {
   FMQUOT = "\"%s\"", -- Format something to put it in double quotes
   PATENM = "^[A-Z_]+$", -- General pattern matching a enumeration key
   PATTKN = "^[a-zA-Z_][a-zA-Z0-9_]*$", -- Key must be a single identifier token
-  DEFICO = {B = "page_white", V = "^[a-z0-9_]+$"}, -- Pattern to be used for ocon matching validation
+  DEFICO = {B = "page_white", V = "^[a-z0-9_]+$"}, -- Pattern to be used for icon matching validation
   DELIMS = {V = "|", I = "\t", S = "_", N = "[\r\n]+", R = "\r\n?", L = "\n", T = "[\t\r\n]+"},
   TEMSRC = {N = "!", S = "#", F = "@"}, -- Symbols controlling the theme source
   ADDFON = {B = "resource/fonts/%s", V = "^[a-z0-9_.]+$"}, -- Where should the addon load the fonts
@@ -288,6 +288,20 @@ function luapad.GetThemeDir(sN)
   local sB = tD[2]..tM[1]            -- luapad/themes/
   local sF = tostring(sN or tM[2])..".txt"
   return oB, sB, sF
+end
+
+--[[
+ * Validates an icon name from `icon16/`
+ * sIco > Icon name without extension
+ * sDef > Fallback when the icon is invalid (defaults to the page icon)
+ * Returns: Usable icon name, whether the passed icon was accepted
+]]
+function luapad.GetIcon(sIco, sDef)
+  local tC = GLOB_CONFIG.DEFICO
+  local sI = tostring(sIco or ""):Trim():lower()
+  local bI = (luapad.IsHere(sI) and sI:match(tC.V) ~= nil and
+              file.Exists("materials/"..luapad.ToIcon(sI), "GAME"))
+  return (bI and sI or tostring(sDef or tC.B)), bI
 end
 
 --[[
@@ -1859,18 +1873,17 @@ function luapad.SetTabIcon(vTre, sI)
   local tS = pT:GetStreamInfo()
   local sI = tostring(sI or ""):Trim():lower()
   if(not luapad.IsHere(sI)) then -- Back to the file extension icon
-    local sI = GLOB_CONFIG.DEFICO.B -- Default page icon
     local sE = string.GetExtensionFromFilename(tS.Name)
-    local tE = (sE and ENABLE_EXTENS[sE:lower()] or nil)
-    tS.Icon = (tE and tostring(tE.Icon or sI) or sI)
+    local tE = (luapad.IsHere(sE) and ENABLE_EXTENS[sE:lower()] or nil)
+    tS.Icon = luapad.GetIcon(tE and tE.Icon or nil)
     luapad.SetStatus("luapad.tabs.icon_clear", "STAT_OK", tS.Name, tS.Icon)
   else -- The icon must be an existing file name
-    if(not sI:match(GLOB_CONFIG.DEFICO.V) or
-       not file.Exists("materials/"..luapad.ToIcon(sI), "GAME")) then
+    local sV, bV = luapad.GetIcon(sI)
+    if(not bV) then
       luapad.SetStatus("luapad.tabs.icon_miss", "STAT_ER", sI); return
     end
-    tS.Icon = sI
-    luapad.SetStatus("luapad.tabs.icon_set", "STAT_OK", tS.Name, sI)
+    tS.Icon = sV
+    luapad.SetStatus("luapad.tabs.icon_set", "STAT_OK", tS.Name, sV)
   end
   pT:SetImage(luapad.ToIcon(tS.Icon))
   pT:InvalidateLayout()
@@ -2625,11 +2638,9 @@ end
 ]]
 function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wrap, gwid, shpg)
   if(SERVER) then return end
-
+  local sCon, sIco = tostring(cont or ""), luapad.GetIcon(icon) -- The contents are not exported
   local sNam = (luapad.IsHere(name) and tostring(name or "") or GLOB_CONFIG.FMNAME:format(0))
-  local sCon = tostring(cont or "") -- The contents are not exported in the tab storage
   local sPth = (luapad.IsHere(path) and tostring(path or "") or table.concat(GLOB_CONFIG.DATADR))
-  local sIco = (luapad.IsHere(icon) and tostring(icon) or GLOB_CONFIG.DEFICO.B)
   local sTag = (luapad.IsHere(term) and tostring(term) or nil)
   local sTem = (luapad.IsHere(teme) and tostring(teme) or VAR_THM:GetString())
   local iFon = math.floor(tonumber(font) or VAR_FSZ:GetFloat())
@@ -4049,11 +4060,11 @@ function luapad.SaveAsScript(vTre)
         if file.Exists(sF, "DATA") then
           luapad.SetStatus("luapad.save.ok", "STAT_OK", oB, sN)
           -- Save As gives the tab a new identity
-          local sE = string.GetExtensionFromFilename(sN)
-          local tE = (sE and ENABLE_EXTENS[sE:lower()] or nil)
-          local sI = GLOB_CONFIG.DEFICO.B
           tS.Path, tS.Name, tS.Term = oB, sN, nil
-          tS.Icon = (tE and tostring(tE.Icon or sI) or sI)
+          -- Icon handling according to extension
+          local sE = string.GetExtensionFromFilename(sN)
+          local tE = (luapad.IsHere(sE) and ENABLE_EXTENS[sE:lower()] or nil)
+          tS.Icon = luapad.GetIcon(tE and tE.Icon or nil)
           -- Drop the old label, refresh the icon
           pT:SetText(sN)
           pT:SetImage(luapad.ToIcon(tS.Icon))

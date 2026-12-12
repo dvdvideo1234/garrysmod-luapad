@@ -8,8 +8,7 @@ end
 
 --[[
  * Symbols drawn for invisible characters when the paragraph is shown
- * The localization file can override every symbol. When a phrase is missing
- * `language.GetPhrase` returns the key itself, so a built-in default is used
+ * The localization file can override every symbol.
 ]]
 local SHOW_PARAGRAPH = {
   ENDS = language.GetPhrase("luapad.show_paragraph.ends"),
@@ -2207,7 +2206,9 @@ function PANEL:CustomOnKeyCodeTyped(code)
         self:ToSelection()
       end
     elseif (code == KEY_Q) then
-      luapad.Toggle()
+      if(IsValid(luapad.Frame)) then
+        luapad.Frame:Close()
+      end
     elseif (code == KEY_S) then
       luapad.SaveScript()
     elseif (code == KEY_O) then
@@ -2432,9 +2433,6 @@ function PANEL:CustomOnKeyCodeTyped(code)
   end
 
   if (code == KEY_TAB or (control and (code == KEY_I))) then
-    if (code == KEY_O) then
-      shift = not shift
-    end
     if (code == KEY_TAB and control) then
       shift = not shift
     end
