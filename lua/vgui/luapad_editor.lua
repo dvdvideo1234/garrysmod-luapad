@@ -988,13 +988,13 @@ function PANEL:OnMousePressed(code)
     pMenu:SetParent(self)
     -- Undo previous changes
     if (self:CanUndo()) then
-      pMenu:AddOption("Undo", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.undo"), function()
         self:DoUndo()
       end):SetImage(luapad.ToIcon("arrow_undo"))
     end
     -- Redo previous changes
     if (self:CanRedo()) then
-      pMenu:AddOption("Redo", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.redo"), function()
         self:DoRedo()
       end):SetImage(luapad.ToIcon("arrow_redo"))
     end
@@ -1004,49 +1004,49 @@ function PANEL:OnMousePressed(code)
     end
     -- Cut mark contents
     if (self:HasSelection()) then
-      pMenu:AddOption("Cut", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.cut"), function()
         if (self:HasSelection()) then
           self:ToSelection()
           self:SetSelection()
         end
       end):SetImage(luapad.ToIcon("cut"))
       -- Copy mark contents
-      pMenu:AddOption("Copy", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.copy"), function()
         if (self:HasSelection()) then
           self:ToSelection()
         end
       end):SetImage(luapad.ToIcon("page_copy"))
     end
     -- Paste mark contents
-    pMenu:AddOption("Paste", function()
+    pMenu:AddOption(language.GetPhrase("luapad.editor.paste"), function()
       local bC = luapad.IsHere(self.Clips)
       self:SetSelection(bC and self.Clips or nil)
     end):SetImage(luapad.ToIcon("page_paste"))
     -- Delete mark contents
     if (self:HasSelection()) then
-      pMenu:AddOption("Delete", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.delete"), function()
         self:SetSelection()
       end):SetImage(luapad.ToIcon("page_delete"))
     end
     -- Search for a string contents
     if (self:HasSelection()) then
-      pMenu:AddOption("Search", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.search"), function()
         luapad.OpenSearch(self:GetSelection())
       end):SetImage(luapad.ToIcon("find"))
     end
     -- Change the case of the selection
     if (self:HasSelection()) then
       pMenu:AddSpacer()
-      pMenu:AddOption("Lowercase", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.lowercase"), function()
         self:ConvertCase(false)
       end):SetImage(luapad.ToIcon("text_lowercase"))
-      pMenu:AddOption("Uppercase", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.uppercase"), function()
         self:ConvertCase(true)
       end):SetImage(luapad.ToIcon("text_uppercase"))
     end
     -- Mark all contents
     pMenu:AddSpacer()
-    pMenu:AddOption("Select all", function()
+    pMenu:AddOption(language.GetPhrase("luapad.editor.selectall"), function()
       self:SelectAll()
     end):SetImage(luapad.ToIcon("pencil"))
     -- Try to follow the selection as link
@@ -1055,7 +1055,7 @@ function PANEL:OnMousePressed(code)
       local sU = sS:match(TOKEN_CLASSIFY.URL)
       if(sU) then
         pMenu:AddSpacer()
-        pMenu:AddOption("Follow", function()
+        pMenu:AddOption(language.GetPhrase("luapad.editor.follow"), function()
           gui.OpenURL(sU)
         end):SetImage(luapad.ToIcon("world_link"))
       end

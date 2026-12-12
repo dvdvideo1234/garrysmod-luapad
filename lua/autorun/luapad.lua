@@ -19,6 +19,7 @@ local GLOB_CONFIG = {
   FMQUOT = "\"%s\"", -- Format something to put it in double quotes
   PATENM = "^[A-Z_]+$", -- General pattern matching a enumeration key
   PATTKN = "^[a-zA-Z_][a-zA-Z0-9_]*$", -- Key must be a single identifier token
+  PATICO = "^[a-z0-9_]+$", -- Pattern to be used for ocon matching validation
   DELIMS = {V = "|", I = "\t", S = "_", N = "[\r\n]+", R = "\r\n?", L = "\n", T = "[\t\r\n]+"},
   TEMSRC = {N = "!", S = "#", F = "@"}, -- Symbols controlling the theme source
   ADDFON = {B = "resource/fonts/%s", V = "^[a-z0-9_.]+$"}, -- Where should the addon load the fonts
@@ -1501,19 +1502,19 @@ function luapad.Toggle()
   luapad.Statusbar:Dock(TOP)
   luapad.Statusbar:InvalidateLayout(true)
 
-  luapad.AddToolbarItem("New (CTRL + N) / Active tab origin", "page_add"   , luapad.NewTab    , luapad.NewTabActive)
-  luapad.AddToolbarItem("Open (CTRL + O) / Open file menu"  , "folder_page", luapad.OpenScript, luapad.OpenBrowseMenu)
-  luapad.AddToolbarItem("Save (CTRL + S) / Save all tabs"   , "disk"       , luapad.SaveScript, luapad.SaveAll)
-  luapad.AddToolbarItem("Save As (CTRL + ALT + S)"          , "page_save"  , luapad.SaveAsScript)
+  luapad.AddToolbarItem("luapad.toolbar.tip.new"       , "page_add"   , luapad.NewTab    , luapad.NewTabActive)
+  luapad.AddToolbarItem("luapad.toolbar.tip.open"      , "folder_page", luapad.OpenScript, luapad.OpenBrowseMenu)
+  luapad.AddToolbarItem("luapad.toolbar.tip.save"      , "disk"       , luapad.SaveScript, luapad.SaveAll)
+  luapad.AddToolbarItem("luapad.toolbar.tip.saveas"    , "page_save"  , luapad.SaveAsScript)
   luapad.AddToolbarSpacer()
-  luapad.AddToolbarItem("Execute / Execute menu", "script_lightning", luapad.RunScriptClient , luapad.OpenExecuteMenu)
-  luapad.AddToolbarItem("Refresh / Refresh menu", "page_refresh"    , luapad.RefreshTabActive, luapad.OpenRefreshMenu)
-  luapad.AddToolbarItem("Close / Close menu"    , "page_delete"     , luapad.CloseTabActive  , luapad.OpenCloseMenu)
+  luapad.AddToolbarItem("luapad.toolbar.tip.execute", "script_lightning", luapad.RunScriptClient , luapad.OpenExecuteMenu)
+  luapad.AddToolbarItem("luapad.toolbar.tip.refresh", "page_refresh"    , luapad.RefreshTabActive, luapad.OpenRefreshMenu)
+  luapad.AddToolbarItem("luapad.toolbar.tip.close"  , "page_delete"     , luapad.CloseTabActive  , luapad.OpenCloseMenu)
   luapad.AddToolbarSpacer()
-  luapad.AddToolbarItem("Settings user / Settings admin", "cog", luapad.OpenSettingsUser, luapad.OpenSettingsAdmin)
-  luapad.AddToolbarItem("Change font / Font menu", "style", luapad.SetFontEntry, luapad.OpenFontMenu)
-  luapad.AddToolbarItem("Apply theme / Theme menu", "folder_palette", luapad.SetThemeEntry, luapad.OpenThemeMenu)
-  luapad.AddToolbarItem("Load tabs / Save tabs"   , "briefcase" , luapad.LoadTabs, luapad.SaveTabs)
+  luapad.AddToolbarItem("luapad.toolbar.tip.settings", "cog", luapad.OpenSettingsUser, luapad.OpenSettingsAdmin)
+  luapad.AddToolbarItem("luapad.toolbar.tip.font", "style", luapad.SetFontEntry, luapad.OpenFontMenu)
+  luapad.AddToolbarItem("luapad.toolbar.tip.theme", "folder_palette", luapad.SetThemeEntry, luapad.OpenThemeMenu)
+  luapad.AddToolbarItem("luapad.toolbar.tip.tabs"   , "briefcase" , luapad.LoadTabs, luapad.SaveTabs)
 
   if (file.Exists(GLOB_CONFIG.DATADR[2]..table.concat(GLOB_CONFIG.SAVTAB), "DATA")) then
     luapad.LoadTabs()
@@ -1529,7 +1530,7 @@ end
 
 --[[
  * This can add a custom item to the toolbar that adds custom behavior
- * vTip      > Tooltip used for help text
+ * vTip      > Tooltip used for help text (phrase key or plain text)
  * sIco      > Image icon to be displayed with
  * act(LRMD) > Action functions done by the user mouse
 ]]
@@ -1543,7 +1544,9 @@ function luapad.AddToolbarItem(vTip, sIco, actL, actR, actM, actD)
   if(not IsValid(pBut)) then return end
   -- Configure image and help text
   pBut:SetImage(luapad.ToIcon(sIco or "lightning"))
-  if(luapad.IsHere(vTip)) then pBut:SetTooltip(tostring(vTip)) end
+  if(luapad.IsHere(vTip)) then -- Phrase key or plain text for custom items
+    pBut:SetTooltip(language.GetPhrase(tostring(vTip)))
+  end
   pBut:SetSize(nS, nS) -- Make the button a square image that runs functions
   -- Do not pass the button reference here unless the button must be changed
   if(actL) then
@@ -1829,7 +1832,7 @@ function luapad.SetTabLabel(vTre, sL)
   local sD = GLOB_CONFIG.DELIMS.T
   -- Tabs and new lines are separators in the saved tabs file
   local sL = tostring(sL or ""):gsub(sD, " "):Trim()
-  if(luapad.IsHere(sL) or sL == tS.Name) then
+  if(not luapad.IsHere(sL) or sL == tS.Name) then
     tS.Term = nil -- Back to the file name
     luapad.SetStatus("luapad.tabs.label_clear", "STAT_OK", tS.Name)
   else
@@ -1839,6 +1842,61 @@ function luapad.SetTabLabel(vTre, sL)
   pT:SetText(tS.Term or tS.Name)
   pT:InvalidateLayout()
   pS:InvalidateLayout()
+end
+
+--[[
+ * Sets or clears the custom tab icon (stream info Icon)
+ * vTre > The tab to change (defaults to the active tab)
+ * sI   > Icon name from `icon16/` without extension
+ *        Empty restores the icon associated with the file extension
+]]
+function luapad.SetTabIcon(vTre, sI)
+  if(SERVER) then return end
+  local pS = luapad.PropertySheet
+  if(not IsValid(pS)) then return end
+  local pT = pS:GetTabSwitch(vTre)
+  if(not IsValid(pT)) then return end
+  local tS = pT:GetStreamInfo()
+  local sI = tostring(sI or ""):Trim():lower()
+  if(not luapad.IsHere(sI)) then -- Back to the file extension icon
+    local sE = string.GetExtensionFromFilename(tS.Name)
+    local tE = (sE and ENABLE_EXTENS[sE:lower()] or nil)
+    tS.Icon = (tE and tE.Icon or "page_white")
+    luapad.SetStatus("luapad.tabs.icon_clear", "STAT_OK", tS.Name, tS.Icon)
+  else -- The icon must be an existing file name
+    if(not sI:match(GLOB_CONFIG.PATICO) or
+       not file.Exists("materials/"..luapad.ToIcon(sI), "GAME")) then
+      luapad.SetStatus("luapad.tabs.icon_miss", "STAT_ER", sI); return
+    end
+    tS.Icon = sI
+    luapad.SetStatus("luapad.tabs.icon_set", "STAT_OK", tS.Name, sI)
+  end
+  pT:SetImage(luapad.ToIcon(tS.Icon))
+  pT:InvalidateLayout()
+  pS:InvalidateLayout()
+end
+
+--[[
+ * Moves the caret to the beginning of a given row
+ * vTre > The tab to move in (defaults to the active tab)
+ * vR   > Row number to go to. Must be between 1 and the row count
+]]
+function luapad.GoToLine(vTre, vR)
+  if(SERVER) then return end
+  local pS = luapad.PropertySheet
+  if(not IsValid(pS)) then return end
+  local pT = pS:GetTabSwitch(vTre)
+  if(not IsValid(pT)) then return end
+  local pA = pT:GetTextArea()
+  if(not IsValid(pA)) then return end
+  local nM, iR = pA:GetRownum(), tonumber(vR)
+  if(not iR or iR ~= math.floor(iR) or iR < 1 or iR > nM) then
+    luapad.SetStatus("luapad.goto.invalid", "STAT_ER", tostring(vR or ""), nM); return
+  end
+  pS:SetActiveTab(pT) -- The row must be visible to the user
+  pA:SetCaret({iR, 1}, {iR, 1})
+  pA:RequestFocus()
+  luapad.SetStatus("luapad.goto.ok", "STAT_OK", iR, nM)
 end
 
 --[[
@@ -1856,7 +1914,7 @@ local function luapadAttachSettingMenu(pMenu, vTre)
   local pA, pO = pT:GetTextArea()
   if(not IsValid(pA)) then return end
   -- Rename the tab label. Empty restores the file name
-  pO = pMenu:AddOption("Label", function()
+  pO = pMenu:AddOption(language.GetPhrase("luapad.menu.settings.label"), function()
     local tS = pT:GetStreamInfo()
     luapad.ShowConfirmDialog(
       language.GetPhrase("luapad.dialog.tab.label"),
@@ -1870,16 +1928,45 @@ local function luapadAttachSettingMenu(pMenu, vTre)
       language.GetPhrase("luapad.dialog.button.cancel"))
   end)
   pO:SetImage(luapad.ToIcon("tag_blue_edit"))
-  pO:SetTooltip("Set a custom tab label. Empty restores the file name")
+  pO:SetTooltip(language.GetPhrase("luapad.menu.settings.label.tip"))
+  -- Change the tab icon. Empty restores the file extension icon
+  pO = pMenu:AddOption(language.GetPhrase("luapad.menu.settings.icon"), function()
+    local tS = pT:GetStreamInfo()
+    luapad.ShowConfirmDialog(
+      language.GetPhrase("luapad.dialog.tab.icon"),
+      tS.Icon, -- Prefill with the current icon name
+      language.GetPhrase("luapad.dialog.button.save"), function(sIcon)
+        luapad.SetTabIcon(pT, sIcon)
+      end,
+      language.GetPhrase("luapad.dialog.button.reset"), function()
+        luapad.SetTabIcon(pT, "") -- Drop the custom icon
+      end,
+      language.GetPhrase("luapad.dialog.button.cancel"))
+  end)
+  pO:SetImage(luapad.ToIcon("image_edit"))
+  pO:SetTooltip(language.GetPhrase("luapad.menu.settings.icon.tip"))
+  -- Jump to a row. Prefill with the row the caret is on
+  pO = pMenu:AddOption(language.GetPhrase("luapad.menu.settings.goto"), function()
+    local tC = pA:GetTable().Caret
+    luapad.ShowConfirmDialog(
+      language.GetPhrase("luapad.dialog.tab.goto"):format(pA:GetRownum()),
+      tostring(tC and tC[1] or 1),
+      language.GetPhrase("luapad.dialog.button.goto"), function(sRow)
+        luapad.GoToLine(pT, sRow)
+      end,
+      language.GetPhrase("luapad.dialog.button.cancel"))
+  end)
+  pO:SetImage(luapad.ToIcon("text_list_numbers"))
+  pO:SetTooltip(language.GetPhrase("luapad.menu.settings.goto.tip"))
   -- Trim trailing or leading spaces
-  pO = pMenu:AddOption("Trim spaces", function()
+  pO = pMenu:AddOption(language.GetPhrase("luapad.menu.settings.trim"), function()
     local bSe = input.IsKeyDown(KEY_LSHIFT)
     local bSr = input.IsKeyDown(KEY_RSHIFT)
     pA:TrimSpaces(bSe or bSr)
   end)
   pO:SetImage(luapad.ToIcon("textfield_rename"))
-  pO:SetTooltip("Trims trailing spaces. Hold Shift to trim the leading spaces")
-  pO = pMenu:AddOption("Adjust gutter", function()
+  pO:SetTooltip(language.GetPhrase("luapad.menu.settings.trim.tip"))
+  pO = pMenu:AddOption(language.GetPhrase("luapad.menu.settings.gutter"), function()
     local iG = pA:GetGutterWidth()
     local bSe = input.IsKeyDown(KEY_LSHIFT)
     local bSr = input.IsKeyDown(KEY_RSHIFT)
@@ -1888,19 +1975,19 @@ local function luapadAttachSettingMenu(pMenu, vTre)
     pA:GetStreamInfo().Gwid = pA:GetGutterWidth()
   end)
   pO:SetImage(luapad.ToIcon("application_side_expand"))
-  pO:SetTooltip("Increases the gutter width. Hold Shift to decreases it")
+  pO:SetTooltip(language.GetPhrase("luapad.menu.settings.gutter.tip"))
   -- Show paragraph is disabled by default
-  pMenu:AddOption("Show paragraph", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.settings.paragraph"), function()
     pA:SetShowParagraph(not pA:GetShowParagraph())
     pA:GetStreamInfo().Shpg = pA:GetShowParagraph()
   end):SetImage(luapad.ToIcon(pA:GetShowParagraph() and "note_go" or "note"))
   -- Force it to insert tabs instead of spaces
-  pMenu:AddOption("Insert tab stop", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.settings.tabstop"), function()
     pA:SetTabInsert(not pA:GetTabInsert())
     pT:GetStreamInfo().Tabi = pA:GetTabInsert()
   end):SetImage(luapad.ToIcon(pA:GetTabInsert() and "tab_go" or "tab"))
   -- Enable word wrap only if the rows are long. Disabled by default
-  pMenu:AddOption("Word wrap", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.settings.wordwrap"), function()
     pA:SetWordWrap(not pA:GetWordWrap())
     pT:GetStreamInfo().Wrap = pA:GetWordWrap()
   end):SetImage(luapad.ToIcon(pA:GetWordWrap() and "book_go" or "book"))
@@ -1919,7 +2006,7 @@ local function luapadAttachFontMenu(pMenu, vTre)
   local pA = pT:GetTextArea()
   if(not IsValid(pA)) then return end
   local iF, tF, iD = pA:GetFontInfo()
-  pMenu:AddOption("Default", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.font.default"), function()
     local tS = pT:GetStreamInfo()
     pA:SetFontInfo(iD)
     tS.Font = pA:GetFontInfo()
@@ -1927,7 +2014,7 @@ local function luapadAttachFontMenu(pMenu, vTre)
   end):SetImage(luapad.ToIcon("shape_square_key"))
   -- Add font size options
   if(iF <= 0 or #tF == 0) then return end
-  local pIn, pOp = pMenu:AddSubMenu("Sizes")
+  local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.font.sizes"))
   if(not IsValid(pIn)) then return end
   pOp:SetIcon(luapad.ToIcon("text_uppercase"))
   for iS = 1, #tF do -- List all available sizes
@@ -1954,7 +2041,7 @@ local function luapadAttachThemeMenu(pMenu, vTre)
   local tD = GLOB_CONFIG.THMDEF
   local tT = GLOB_CONFIG.TEMSRC
   -- Export the current theme to a file
-  pMenu:AddOption("Export", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.theme.export"), function()
     local oB, sB, sF = luapad.GetThemeDir()
     luapad.ShowConfirmDialog(
       language.GetPhrase("luapad.dialog.theme.export"):format(oB),
@@ -1966,7 +2053,7 @@ local function luapadAttachThemeMenu(pMenu, vTre)
     )
   end):SetImage(luapad.ToIcon("picture_save"))
   -- Invert theme custom colors
-  pMenu:AddOption("Invert", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.theme.invert"), function()
     local sB = pT:GetStreamInfo().Teme
     local bI, sI, sT = luapad.DecodeTheme(sB)
     local sD = luapad.EncodeTheme((not bI), sI, sT)
@@ -1975,7 +2062,7 @@ local function luapadAttachThemeMenu(pMenu, vTre)
     luapad.EqualizeThemeTab(pT, sD)
   end):SetImage(luapad.ToIcon("contrast"))
   -- Update theme global variable
-  pMenu:AddOption("Update", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.theme.update"), function()
     local sB = pT:GetStreamInfo().Teme
     local bI, sI, sT = luapad.DecodeTheme(sB)
     local sD = luapad.EncodeTheme(bI, sI, sT)
@@ -1983,35 +2070,35 @@ local function luapadAttachThemeMenu(pMenu, vTre)
     luapad.SetStatus("luapad.theme.global", "STAT_OK", sD)
   end):SetImage(luapad.ToIcon("paintbrush"))
   -- Attach default theme control options
-  local pIn, pOp = pMenu:AddSubMenu("Default")
+  local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.theme.default"))
   if(not IsValid(pIn)) then return end
   pOp:SetIcon(luapad.ToIcon("report_picture"))
-  pIn:AddOption("Light",
+  pIn:AddOption(language.GetPhrase("luapad.menu.theme.light"),
     function() local sD = "XX"
       pT:GetTextArea():SetThemeDefault(false, false)
       pT:GetStreamInfo().Teme = sD
       luapad.EqualizeThemeTab(pT, sD)
     end):SetImage(luapad.ToIcon("picture"))
-  pIn:AddOption("Dark",
+  pIn:AddOption(language.GetPhrase("luapad.menu.theme.dark"),
     function() local sD = "VX"
       pT:GetTextArea():SetThemeDefault(true, false)
       pT:GetStreamInfo().Teme = sD
       luapad.EqualizeThemeTab(pT, sD)
     end):SetImage(luapad.ToIcon("picture"))
-  pIn:AddOption("Light bold",
+  pIn:AddOption(language.GetPhrase("luapad.menu.theme.light_bold"),
     function() local sD = "XV"
       pT:GetTextArea():SetThemeDefault(false, true)
       pT:GetStreamInfo().Teme = sD
       luapad.EqualizeThemeTab(pT, sD)
     end):SetImage(luapad.ToIcon("photo"))
-  pIn:AddOption("Dark bold",
+  pIn:AddOption(language.GetPhrase("luapad.menu.theme.dark_bold"),
     function() local sD = "VV"
       pT:GetTextArea():SetThemeDefault(true, true)
       pT:GetStreamInfo().Teme = sD
       luapad.EqualizeThemeTab(pT, sD)
     end):SetImage(luapad.ToIcon("photo"))
   -- Update the theme via a skin
-  local pIn, pOp = pMenu:AddSubMenu("Skin")
+  local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.theme.skin"))
   if(not IsValid(pIn)) then return end
   pOp:SetIcon(luapad.ToIcon("picture_key"))
   local tS = derma.GetSkinTable()
@@ -2028,7 +2115,7 @@ local function luapadAttachThemeMenu(pMenu, vTre)
   local tF = file.Find(sB..sF, "DATA")
   if(not tF) then return end -- No files were added
   if(#tF == 0) then return end -- An empty file table
-  local pIn, pOp = pMenu:AddSubMenu("File")
+  local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.theme.file"))
   pOp:SetIcon(luapad.ToIcon("picture_go"))
   if(not IsValid(pIn)) then return end
   for iF = 1, #tF do -- Loop and add al files to the menu
@@ -2057,35 +2144,35 @@ local function luapadAttachCopyMenu(pMenu, vTre)
   if(not IsValid(pMenu)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  pMenu:AddOption("Name", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.name"), function()
     SetClipboardText(pT:GetStreamInfo().Name)
   end):SetImage(luapad.ToIcon("page_green"))
-  pMenu:AddOption("Label", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.label"), function()
     local tS = pT:GetStreamInfo()
     SetClipboardText(tS.Term or tS.Name)
   end):SetImage(luapad.ToIcon("tag_green"))
-  pMenu:AddOption("Path", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.path"), function()
     SetClipboardText(pT:GetStreamInfo().Path)
   end):SetImage(luapad.ToIcon("folder"))
-  pMenu:AddOption("Full", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.full"), function()
     local tS = pT:GetStreamInfo()
     SetClipboardText(tS.Path .. tS.Name)
   end):SetImage(luapad.ToIcon("folder_page"))
-  pMenu:AddOption("Theme", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.theme"), function()
     SetClipboardText(pT:GetStreamInfo().Teme)
   end):SetImage(luapad.ToIcon("palette"))
-  pMenu:AddOption("Date", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.date"), function()
     local sF = GLOB_CONFIG.TIMSFM.D
     SetClipboardText(luapad.GetTimeTabView(sF, pT))
   end):SetImage(luapad.ToIcon("calendar"))
-  pMenu:AddOption("Time", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.time"), function()
     local sF = GLOB_CONFIG.TIMSFM.T
     SetClipboardText(luapad.GetTimeTabView(sF, pT))
   end):SetImage(luapad.ToIcon("clock"))
-  pMenu:AddOption("Size", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.size"), function()
     SetClipboardText(luapad.GetSizeTabView(pT))
   end):SetImage(luapad.ToIcon("drive"))
-  pMenu:AddOption("Index", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.index"), function()
     local pS = pT:GetPropertySheet()
     local iT = pS:GetTabIndex(pT)
     SetClipboardText(tostring(iT or "N/A"))
@@ -2104,21 +2191,21 @@ local function luapadAttachFileMenu(pMenu, vTre)
   if(not IsValid(pMenu)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  pMenu:AddOption("New" , function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.file.new"), function()
     local tS = pT:GetStreamInfo()
     luapad.NewTab(nil, tS.Path)
   end):SetImage(luapad.ToIcon("page_add"))
-  pMenu:AddOption("Open", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.file.open"), function()
     local tS = pT:GetStreamInfo()
     luapad.OpenScript(tS.Path)
   end):SetImage(luapad.ToIcon("folder_page"))
-  pMenu:AddOption("Save", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.file.save"), function()
     luapad.SaveScript(pT)
   end):SetImage(luapad.ToIcon("disk"))
-  pMenu:AddOption("Save As", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.file.saveas"), function()
     luapad.SaveAsScript(pT)
   end):SetImage(luapad.ToIcon("page_save"))
-  pMenu:AddOption("Delete", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.file.delete"), function()
     luapad.DeleteScript(pT)
   end):SetImage(luapad.ToIcon("page_delete"))
 end
@@ -2135,28 +2222,28 @@ local function luapadAttachRefreshMenu(pMenu, vTre)
   if(not IsValid(pMenu)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  pMenu:AddOption("This", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.this"), function()
     luapad.RefreshTabView(pT)
   end):SetImage(luapad.ToIcon("arrow_down"))
-  pMenu:AddOption("Active", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.active"), function()
     luapad.RefreshTabActive()
   end):SetImage(luapad.ToIcon("arrow_refresh"))
-  pMenu:AddOption("Right", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.right"), function()
     luapad.RefreshTabRight(pT)
   end):SetImage(luapad.ToIcon("arrow_right"))
-  pMenu:AddOption("Left", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.left"), function()
     luapad.RefreshTabLeft(pT)
   end):SetImage(luapad.ToIcon("arrow_left"))
-  pMenu:AddOption("Right (+)", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.right_inc"), function()
     luapad.RefreshTabRight(pT, true)
   end):SetImage(luapad.ToIcon("arrow_turn_right"))
-  pMenu:AddOption("Left (+)", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.left_inc"), function()
     luapad.RefreshTabLeft(pT, true)
   end):SetImage(luapad.ToIcon("arrow_turn_left"))
-  pMenu:AddOption("Others", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.others"), function()
     luapad.RefreshTabOther(pT)
   end):SetImage(luapad.ToIcon("arrow_out"))
-  pMenu:AddOption("All", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.all"), function()
     luapad.RefreshTabAll()
   end):SetImage(luapad.ToIcon("arrow_in"))
 end
@@ -2173,17 +2260,17 @@ local function luapadAttachExecuteMenu(pMenu, vTre)
   if(not IsValid(pMenu)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  pMenu:AddOption("Client", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.execute.client"), function()
     luapad.RunScriptClient(pT)
   end):SetImage(luapad.ToIcon("user_go"))
-  pMenu:AddOption("Server", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.execute.server"), function()
     luapad.RunScriptServer(pT)
   end):SetImage(luapad.ToIcon("server_go"))
-  pMenu:AddOption("Shared", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.execute.shared"), function()
     luapad.RunScriptClient(pT)
     luapad.RunScriptServer(pT, true)
   end):SetImage(luapad.ToIcon("computer_go"))
-  pMenu:AddOption("Broadcast", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.execute.broadcast"), function()
     luapad.RunScriptBroadcast(pT)
   end):SetImage(luapad.ToIcon("feed_go"))
 end
@@ -2199,28 +2286,28 @@ local function luapadAttachCloseMenu(pMenu, vTre)
   if(not IsValid(pMenu)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  pMenu:AddOption("This", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.this"), function()
     luapad.CloseTabView(pT)
   end):SetImage(luapad.ToIcon("arrow_down"))
-  pMenu:AddOption("Active", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.active"), function()
     luapad.CloseTabActive()
   end):SetImage(luapad.ToIcon("arrow_refresh"))
-  pMenu:AddOption("Right", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.right"), function()
     luapad.CloseTabRight(pT)
   end):SetImage(luapad.ToIcon("arrow_right"))
-  pMenu:AddOption("Left", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.left"), function()
     luapad.CloseTabLeft(pT)
   end):SetImage(luapad.ToIcon("arrow_left"))
-  pMenu:AddOption("Right (+)", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.right_inc"), function()
     luapad.CloseTabRight(pT, true)
   end):SetImage(luapad.ToIcon("arrow_turn_right"))
-  pMenu:AddOption("Left (+)", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.left_inc"), function()
     luapad.CloseTabLeft(pT, true)
   end):SetImage(luapad.ToIcon("arrow_turn_left"))
-  pMenu:AddOption("Others", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.others"), function()
     luapad.CloseTabOther(pT)
   end):SetImage(luapad.ToIcon("arrow_out"))
-  pMenu:AddOption("All", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.all"), function()
     luapad.CloseTabAll()
   end):SetImage(luapad.ToIcon("arrow_in"))
 end
@@ -2693,44 +2780,44 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
     pMenu:SetPos(gui.MousePos())
 
     -- Action menu with its sub-menus
-    local pIn, pOp = pMenu:AddSubMenu("Action")
+    local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.action"))
     pOp:SetIcon(luapad.ToIcon("lightning"))
     -- Action > File operations
-    local sIn, sOp = pIn:AddSubMenu("File")
+    local sIn, sOp = pIn:AddSubMenu(language.GetPhrase("luapad.menu.file"))
     sOp:SetIcon(luapad.ToIcon("table"))
     luapadAttachFileMenu(sIn, self)
     -- Action > Refresh a tab
-    local sIn, sOp = pIn:AddSubMenu("Refresh")
+    local sIn, sOp = pIn:AddSubMenu(language.GetPhrase("luapad.menu.refresh"))
     sOp:SetIcon(luapad.ToIcon("table_refresh"))
     luapadAttachRefreshMenu(sIn, self)
     -- Action > Execute a script
-    local sIn, sOp = pIn:AddSubMenu("Execute")
+    local sIn, sOp = pIn:AddSubMenu(language.GetPhrase("luapad.menu.execute"))
     sOp:SetIcon(luapad.ToIcon("table_go"))
     luapadAttachExecuteMenu(sIn, self)
     -- Action > Close tabs
-    local sIn, sOp = pIn:AddSubMenu("Close")
+    local sIn, sOp = pIn:AddSubMenu(language.GetPhrase("luapad.menu.close"))
     sOp:SetIcon(luapad.ToIcon("table_delete"))
     luapadAttachCloseMenu(sIn, self)
 
     -- View menu with its sub-menus
-    local pIn, pOp = pMenu:AddSubMenu("View")
+    local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.view"))
     pOp:SetIcon(luapad.ToIcon("eye"))
     -- View > Change tab theme
-    local sIn, sOp = pIn:AddSubMenu("Theme")
+    local sIn, sOp = pIn:AddSubMenu(language.GetPhrase("luapad.menu.theme"))
     sOp:SetIcon(luapad.ToIcon("folder_palette"))
     luapadAttachThemeMenu(sIn, self)
     -- View > Change tab font
-    local sIn, sOp = pIn:AddSubMenu("Font")
+    local sIn, sOp = pIn:AddSubMenu(language.GetPhrase("luapad.menu.font"))
     sOp:SetIcon(luapad.ToIcon("style"))
     luapadAttachFontMenu(sIn, self)
 
     -- Settings changes per tab
-    local pIn, pOp = pMenu:AddSubMenu("Settings")
+    local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.settings"))
     pOp:SetIcon(luapad.ToIcon("cog"))
     luapadAttachSettingMenu(pIn, self)
 
     -- Copy tab internals
-    local pIn, pOp = pMenu:AddSubMenu("Copy")
+    local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.copy"))
     pOp:SetIcon(luapad.ToIcon("table_multiple"))
     luapadAttachCopyMenu(pIn, self)
 
@@ -2766,7 +2853,7 @@ local function luapadSetCheckBox(pForm, vaRef, fAct)
   else
     pI:SetConVar(sN)
   end
-  pI:SetTooltip(vaRef:GetHelpText())
+  pI:SetTooltip(language.GetPhrase(sK..".tip"))
   if(isfunction(fAct)) then
     function pI:OnChange(vV) fAct(vV) end
   end
@@ -2792,7 +2879,8 @@ local function luapadSetTextEntry(pForm, vaRef, fAct)
   if(not IsValid(pL)) then pForm:Close(); return end
   pL:SetText(sT)
   pL:SetDark(true)
-  pL:SetTooltip(vaRef:GetHelpText())
+  local sH = language.GetPhrase(sK..".tip")
+  pL:SetTooltip(sH)
   -- Create text entry
   local pE = vgui.Create("DTextEntry", pI)
   if(not IsValid(pE)) then pForm:Close(); return end
@@ -2801,7 +2889,7 @@ local function luapadSetTextEntry(pForm, vaRef, fAct)
   else
     pE:SetConVar(vaRef:GetName())
   end
-  pE:SetTooltip(vaRef:GetHelpText())
+  pE:SetTooltip(sH)
   -- Adjust the text entry width
   pI.PerformLayout = function(self, nW, nH)
     pL:SetPos(0, 0)
@@ -2836,8 +2924,9 @@ local function luapadSetNumSlider(pForm, vaRef, nDec, fAct)
   else
     pS:SetConVar(vaRef:GetName())
   end
-  pS:SetTooltip(vaRef:GetHelpText())
-  pS.Label:SetTooltip(vaRef:GetHelpText())
+  local sH = language.GetPhrase(sK..".tip")
+  pS:SetTooltip(sH)
+  pS.Label:SetTooltip(sH)
   if(isfunction(fAct)) then
     function pS:OnValueChanged(vV) fAct(vV) end
   end; return pS
@@ -2854,6 +2943,7 @@ local function luapadSetButton(pForm, sKey, fAcL, fAcR)
   pB:Dock(TOP)
   pB:SetTall(30)
   pB:SetText(sT)
+  pB:SetTooltip(language.GetPhrase(sK..".tip"))
   if(isfunction(fAcL)) then
     function pB:DoClick() fAcL() end
   end
@@ -3525,7 +3615,7 @@ function luapad.OpenTree()
   pClose:Dock(LEFT)
   pClose:SetWide(16)
   pClose:SetText("X")
-  pClose:SetTooltip("Close")
+  pClose:SetTooltip(language.GetPhrase("luapad.panel.close"))
   function pClose:DoClick()
     local pB = luapad.BrowserArea
     if(IsValid(pB)) then pB:Remove() end
@@ -3537,7 +3627,7 @@ function luapad.OpenTree()
   if(not IsValid(pTree)) then return end
   pTree:Clear()
   pTree:Dock(FILL)
-  pTree:SetTooltip("File selection browser")
+  pTree:SetTooltip(language.GetPhrase("luapad.browse.tree"))
   luapad.BrowserArea:InvalidateChildren(true)
   -- Populate an origin relative to the game folder
   function pTree:PopulateOrigin(sD)
@@ -3551,7 +3641,7 @@ function luapad.OpenTree()
     end
     local tK = table.GetKeys(ENABLE_EXTENS)
     local sE = "*."..table.concat(tK, " *.")
-    self:SetTooltip("Folder structure: " .. oB)
+    self:SetTooltip(language.GetPhrase("luapad.browse.structure"):format(oB))
     self:SetPath(bB and "DATA" or "GAME")
     self:SetBaseFolder((bB and sB or oB):sub(1, -2))
     self:SetFileTypes(sE)
@@ -3629,7 +3719,7 @@ function luapad.OpenSearch(sCon)
   pClose:Dock(BOTTOM)
   pClose:SetTall(nC)
   pClose:SetText("X")
-  pClose:SetTooltip("Close")
+  pClose:SetTooltip(language.GetPhrase("luapad.panel.close"))
   function pClose:DoClick()
     local pB = luapad.SearchArea
     if(IsValid(pB)) then pB:Remove() end
@@ -3663,7 +3753,7 @@ function luapad.OpenSearch(sCon)
   pPlain:SetPos(xK, yK)
   pPlain:SetSize(nK, nK)
   pPlain:SetValue(false)
-  pPlain:SetTooltip("Plain search (no patterns) when checked")
+  pPlain:SetTooltip(language.GetPhrase("luapad.search.plain"))
 
   -- Button to search forward
   local pNext = vgui.Create("DButton", luapad.SearchArea)
@@ -3829,7 +3919,7 @@ function luapad.OpenBrowseMenu()
   local uI = "computer"
   for iD = 1, #tK do
     local sD = tK[iD]
-    local sU = sD:gsub("^%l", string.upper)
+    local sU = language.GetPhrase("luapad.browse.origin."..sD)
     local sI = (ENABLE_FOLDER[sD].Icon or uI)
     pMenu:AddOption(sU, function()
       local bB, sB, oB = luapad.GetPath(sD.."/")
