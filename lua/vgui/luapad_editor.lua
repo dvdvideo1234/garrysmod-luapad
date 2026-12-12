@@ -1498,7 +1498,7 @@ function PANEL:SyntaxColorRowID(row)
         con("|"..tostring(tRow[#tRow][1]):sub(-(nL - 2),-1).."|", nL),
         con(tostring(self.Line):sub(self.Pos,self.Pos), 2)
       }
-      luapad.SetConsole(table.concat(tM, "\t"), "STAT_OK", sA, func, sN)
+      luapad.SetConsole(table.concat(tM, "\t"), "STAT_OK")
     end
   end
 
@@ -2207,7 +2207,7 @@ function PANEL:CustomOnKeyCodeTyped(code)
         self:ToSelection()
       end
     elseif (code == KEY_Q) then
-      self:GetParent():Close()
+      luapad.Toggle()
     elseif (code == KEY_S) then
       luapad.SaveScript()
     elseif (code == KEY_O) then
@@ -2431,7 +2431,7 @@ function PANEL:CustomOnKeyCodeTyped(code)
     end
   end
 
-  if (code == KEY_TAB or (control and (code == KEY_I or code == KEY_O))) then
+  if (code == KEY_TAB or (control and (code == KEY_I))) then
     if (code == KEY_O) then
       shift = not shift
     end

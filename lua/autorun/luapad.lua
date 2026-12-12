@@ -2117,8 +2117,8 @@ local function luapadAttachThemeMenu(pMenu, vTre)
   if(not tF) then return end -- No files were added
   if(#tF == 0) then return end -- An empty file table
   local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.theme.file"))
-  pOp:SetIcon(luapad.ToIcon("picture_go"))
   if(not IsValid(pIn)) then return end
+  pOp:SetIcon(luapad.ToIcon("picture_go"))
   for iF = 1, #tF do -- Loop and add al files to the menu
     local vF = tF[iF]:gsub("%..*$", "")
     if(luapad.IsHere(vF)) then
