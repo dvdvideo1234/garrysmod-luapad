@@ -921,7 +921,7 @@ if (SERVER) then
   net.Receive(GLOB_CONFIG.ADDONN[2]..".AdminSetting",
     function(len, ply) -- Always admin, regardless of `luapad_adminonly`
       if(not canUserAccess(ply, true)) then return end
-      local tC, sP = GLOB_CONFIG.VARADM, GLOB_CONFIG.ADDONN[2]
+      local tC = GLOB_CONFIG.VARADM
       local nN, nU, nC = net.ReadUInt(8), 0, #tC
 
       if(nN > nC) then

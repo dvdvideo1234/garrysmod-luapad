@@ -105,10 +105,10 @@ local TOKEN_CLASSIFY = {
     ["+"] = true, ["-"] = true, ["*"] = true,
     ["/"] = true, ["%"] = true, ["^"] = true,
     [">"] = true, ["<"] = true, ["#"] = true,
-    ["^"] = true, ["!"] = true, ["."] = true,
-    ["{"] = true, ["}"] = true, [","] = true,
-    ["["] = true, ["]"] = true, [":"] = true,
-    ["("] = true, [")"] = true,
+    ["!"] = true, ["."] = true, ["{"] = true,
+    ["}"] = true, [","] = true, ["["] = true,
+    ["]"] = true, [":"] = true, ["("] = true,
+    [")"] = true,
     -- Operators with two characters
     ["=="] = true, ["~="] = true,
     [">="] = true, ["<="] = true,
@@ -2002,9 +2002,7 @@ function PANEL:CustomOnTextChanged()
     if (text == g_NL) then
       return
     end
-    if (text == "end") then
-      local row = self.Rows[self.Caret[1]]
-    end
+    -- Implement closing construnctions here
   end
 
   self:SetSelection(text)
