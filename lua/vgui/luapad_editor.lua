@@ -102,13 +102,14 @@ local TOKEN_CLASSIFY = {
     ["goto"]     = true, ["repeat"]   = true, ["until"]    = true
   },
   OPS = {
-    ["+"] = true, ["-"] = true, ["*"] = true,
-    ["/"] = true, ["%"] = true, ["^"] = true,
-    [">"] = true, ["<"] = true, ["#"] = true,
-    ["!"] = true, ["."] = true, ["{"] = true,
-    ["}"] = true, [","] = true, ["["] = true,
-    ["]"] = true, [":"] = true, ["("] = true,
-    [")"] = true,
+    ["("] = true, [")"] = true, ["+"] = true,
+    ["["] = true, ["]"] = true, ["-"] = true,
+    ["{"] = true, ["}"] = true, ["*"] = true,
+    ["<"] = true, [">"] = true, ["/"] = true,
+    ["%"] = true, ["^"] = true, ["#"] = true,
+    ["!"] = true, ["."] = true, [","] = true,
+    [":"] = true, ["="] = true, ["~"] = true,
+    [";"] = true,
     -- Operators with two characters
     ["=="] = true, ["~="] = true,
     [">="] = true, ["<="] = true,
@@ -940,7 +941,7 @@ function PANEL:CursorToCaret()
   iX = ((iX < 0) and 0 or iX)
   iY = ((iY < 0) and 0 or iY)
 
-  local iR, iL = self:GetRownum(), 0
+  local iR = self:GetRownum()
   local iH = math.floor(iY / self.FontHeight)
   local iW = math.floor(iX / self.FontWidth + 0.5)
 
@@ -1092,8 +1093,6 @@ end
 function PANEL:SetText(text)
   self.Rows = self:SplitLines(text)
 
-  local last = self:SetEmptyRow()
-
   self.Caret = {1, 1}
   self.Start = {1, 1}
   self.Scroll = {1, 1}
@@ -1101,6 +1100,7 @@ function PANEL:SetText(text)
   self.Redo = {}
   self.Book = {ID = 0, Row = {}}
 
+  self:SetEmptyRow()
   self:RefreshView()
   self.ScrollBar:SetUp(self.Size[1], self:GetLineCount() - 1)
   self.ScrollBar:SetScroll(0)
