@@ -19,7 +19,7 @@ local GLOB_CONFIG = {
   FMQUOT = "\"%s\"", -- Format something to put it in double quotes
   PATENM = "^[A-Z_]+$", -- General pattern matching a enumeration key
   PATTKN = "^[a-zA-Z_][a-zA-Z0-9_]*$", -- Key must be a single identifier token
-  PATICO = "^[a-z0-9_]+$", -- Pattern to be used for ocon matching validation
+  DEFICO = {B = "page_white", V = "^[a-z0-9_]+$"}, -- Pattern to be used for ocon matching validation
   DELIMS = {V = "|", I = "\t", S = "_", N = "[\r\n]+", R = "\r\n?", L = "\n", T = "[\t\r\n]+"},
   TEMSRC = {N = "!", S = "#", F = "@"}, -- Symbols controlling the theme source
   ADDFON = {B = "resource/fonts/%s", V = "^[a-z0-9_.]+$"}, -- Where should the addon load the fonts
@@ -1859,12 +1859,13 @@ function luapad.SetTabIcon(vTre, sI)
   local tS = pT:GetStreamInfo()
   local sI = tostring(sI or ""):Trim():lower()
   if(not luapad.IsHere(sI)) then -- Back to the file extension icon
+    local sI = GLOB_CONFIG.DEFICO.B -- Default page icon
     local sE = string.GetExtensionFromFilename(tS.Name)
     local tE = (sE and ENABLE_EXTENS[sE:lower()] or nil)
-    tS.Icon = (tE and tE.Icon or "page_white")
+    tS.Icon = (tE and tostring(tE.Icon or sI) or sI)
     luapad.SetStatus("luapad.tabs.icon_clear", "STAT_OK", tS.Name, tS.Icon)
   else -- The icon must be an existing file name
-    if(not sI:match(GLOB_CONFIG.PATICO) or
+    if(not sI:match(GLOB_CONFIG.DEFICO.V) or
        not file.Exists("materials/"..luapad.ToIcon(sI), "GAME")) then
       luapad.SetStatus("luapad.tabs.icon_miss", "STAT_ER", sI); return
     end
@@ -2628,7 +2629,7 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
   local sNam = (luapad.IsHere(name) and tostring(name or "") or GLOB_CONFIG.FMNAME:format(0))
   local sCon = tostring(cont or "") -- The contents are not exported in the tab storage
   local sPth = (luapad.IsHere(path) and tostring(path or "") or table.concat(GLOB_CONFIG.DATADR))
-  local sIco = (luapad.IsHere(icon) and tostring(icon) or "page_white")
+  local sIco = (luapad.IsHere(icon) and tostring(icon) or GLOB_CONFIG.DEFICO.B)
   local sTag = (luapad.IsHere(term) and tostring(term) or nil)
   local sTem = (luapad.IsHere(teme) and tostring(teme) or VAR_THM:GetString())
   local iFon = math.floor(tonumber(font) or VAR_FSZ:GetFloat())
@@ -4050,8 +4051,9 @@ function luapad.SaveAsScript(vTre)
           -- Save As gives the tab a new identity
           local sE = string.GetExtensionFromFilename(sN)
           local tE = (sE and ENABLE_EXTENS[sE:lower()] or nil)
+          local sI = GLOB_CONFIG.DEFICO.B
           tS.Path, tS.Name, tS.Term = oB, sN, nil
-          tS.Icon = (tE and tE.Icon or "page_white")
+          tS.Icon = (tE and tostring(tE.Icon or sI) or sI)
           -- Drop the old label, refresh the icon
           pT:SetText(sN)
           pT:SetImage(luapad.ToIcon(tS.Icon))
