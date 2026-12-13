@@ -865,9 +865,9 @@ local function luapadSyntaxInit(pPly, sCmd, tArg)
   -- Drop stale tokens. Keep the table reference the editor may hold
   if(luapad._sG) then table.Empty(luapad._sG) end
   luapadSetSyntaxGlobals(bForce) -- Client tokens, generated after everything has loaded
-  if(luapadLoadSyntax("cl")) then
+  if(luapadLoadSyntax("cl")) then -- Try to lod the client generated tokens
     luapadLoadSyntax("sv") -- Present only in SP or on a listen server host
-  else
+  else -- Client tokens environment file is missing. Load the addon fallback
     include(GLOB_CONFIG.DATADR[2].."syntax_globals.lua") -- Shipped tokens fallback
   end
 end
@@ -1863,8 +1863,9 @@ end
  * vTre > The tab to change (defaults to the active tab)
  * sI   > Icon name from `icon16/` without extension
  *        Empty restores the icon associated with the file extension
+ * sD   > Forced default icon when provided
 ]]
-function luapad.SetTabIcon(vTre, sI)
+function luapad.SetTabIcon(vTre, sI, sD)
   if(SERVER) then return end
   local pS = luapad.PropertySheet
   if(not IsValid(pS)) then return end
@@ -1875,10 +1876,10 @@ function luapad.SetTabIcon(vTre, sI)
   if(not luapad.IsHere(sI)) then -- Back to the file extension icon
     local sE = string.GetExtensionFromFilename(tS.Name)
     local tE = (luapad.IsHere(sE) and ENABLE_EXTENS[sE:lower()] or nil)
-    tS.Icon = luapad.GetIcon(tE and tE.Icon or nil)
+    tS.Icon = luapad.GetIcon(tE and tE.Icon or nil, sD)
     luapad.SetStatus("luapad.tabs.icon_clear", "STAT_OK", tS.Name, tS.Icon)
   else -- The icon must be an existing file name
-    local sV, bV = luapad.GetIcon(sI)
+    local sV, bV = luapad.GetIcon(sI, sD)
     if(not bV) then
       luapad.SetStatus("luapad.tabs.icon_miss", "STAT_ER", sI); return
     end
