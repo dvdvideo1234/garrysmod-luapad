@@ -8,8 +8,7 @@ end
 
 --[[
  * Symbols drawn for invisible characters when the paragraph is shown
- * The localization file can override every symbol. When a phrase is missing
- * `language.GetPhrase` returns the key itself, so a built-in default is used
+ * The localization file can override every symbol.
 ]]
 local SHOW_PARAGRAPH = {
   ENDS = language.GetPhrase("luapad.show_paragraph.ends"),
@@ -103,13 +102,14 @@ local TOKEN_CLASSIFY = {
     ["goto"]     = true, ["repeat"]   = true, ["until"]    = true
   },
   OPS = {
-    ["+"] = true, ["-"] = true, ["*"] = true,
-    ["/"] = true, ["%"] = true, ["^"] = true,
-    [">"] = true, ["<"] = true, ["#"] = true,
-    ["^"] = true, ["!"] = true, ["."] = true,
-    ["{"] = true, ["}"] = true, [","] = true,
-    ["["] = true, ["]"] = true, [":"] = true,
-    ["("] = true, [")"] = true,
+    ["("] = true, [")"] = true, ["+"] = true,
+    ["["] = true, ["]"] = true, ["-"] = true,
+    ["{"] = true, ["}"] = true, ["*"] = true,
+    ["<"] = true, [">"] = true, ["/"] = true,
+    ["%"] = true, ["^"] = true, ["#"] = true,
+    ["!"] = true, ["."] = true, [","] = true,
+    [":"] = true, ["="] = true, ["~"] = true,
+    [";"] = true,
     -- Operators with two characters
     ["=="] = true, ["~="] = true,
     [">="] = true, ["<="] = true,
@@ -941,7 +941,7 @@ function PANEL:CursorToCaret()
   iX = ((iX < 0) and 0 or iX)
   iY = ((iY < 0) and 0 or iY)
 
-  local iR, iL = self:GetRownum(), 0
+  local iR = self:GetRownum()
   local iH = math.floor(iY / self.FontHeight)
   local iW = math.floor(iX / self.FontWidth + 0.5)
 
@@ -988,13 +988,13 @@ function PANEL:OnMousePressed(code)
     pMenu:SetParent(self)
     -- Undo previous changes
     if (self:CanUndo()) then
-      pMenu:AddOption("Undo", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.undo"), function()
         self:DoUndo()
       end):SetImage(luapad.ToIcon("arrow_undo"))
     end
     -- Redo previous changes
     if (self:CanRedo()) then
-      pMenu:AddOption("Redo", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.redo"), function()
         self:DoRedo()
       end):SetImage(luapad.ToIcon("arrow_redo"))
     end
@@ -1004,49 +1004,49 @@ function PANEL:OnMousePressed(code)
     end
     -- Cut mark contents
     if (self:HasSelection()) then
-      pMenu:AddOption("Cut", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.cut"), function()
         if (self:HasSelection()) then
           self:ToSelection()
           self:SetSelection()
         end
       end):SetImage(luapad.ToIcon("cut"))
       -- Copy mark contents
-      pMenu:AddOption("Copy", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.copy"), function()
         if (self:HasSelection()) then
           self:ToSelection()
         end
       end):SetImage(luapad.ToIcon("page_copy"))
     end
     -- Paste mark contents
-    pMenu:AddOption("Paste", function()
+    pMenu:AddOption(language.GetPhrase("luapad.editor.paste"), function()
       local bC = luapad.IsHere(self.Clips)
       self:SetSelection(bC and self.Clips or nil)
     end):SetImage(luapad.ToIcon("page_paste"))
     -- Delete mark contents
     if (self:HasSelection()) then
-      pMenu:AddOption("Delete", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.delete"), function()
         self:SetSelection()
       end):SetImage(luapad.ToIcon("page_delete"))
     end
     -- Search for a string contents
     if (self:HasSelection()) then
-      pMenu:AddOption("Search", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.search"), function()
         luapad.OpenSearch(self:GetSelection())
       end):SetImage(luapad.ToIcon("find"))
     end
     -- Change the case of the selection
     if (self:HasSelection()) then
       pMenu:AddSpacer()
-      pMenu:AddOption("Lowercase", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.lowercase"), function()
         self:ConvertCase(false)
       end):SetImage(luapad.ToIcon("text_lowercase"))
-      pMenu:AddOption("Uppercase", function()
+      pMenu:AddOption(language.GetPhrase("luapad.editor.uppercase"), function()
         self:ConvertCase(true)
       end):SetImage(luapad.ToIcon("text_uppercase"))
     end
     -- Mark all contents
     pMenu:AddSpacer()
-    pMenu:AddOption("Select all", function()
+    pMenu:AddOption(language.GetPhrase("luapad.editor.selectall"), function()
       self:SelectAll()
     end):SetImage(luapad.ToIcon("pencil"))
     -- Try to follow the selection as link
@@ -1055,7 +1055,7 @@ function PANEL:OnMousePressed(code)
       local sU = sS:match(TOKEN_CLASSIFY.URL)
       if(sU) then
         pMenu:AddSpacer()
-        pMenu:AddOption("Follow", function()
+        pMenu:AddOption(language.GetPhrase("luapad.editor.follow"), function()
           gui.OpenURL(sU)
         end):SetImage(luapad.ToIcon("world_link"))
       end
@@ -1093,8 +1093,6 @@ end
 function PANEL:SetText(text)
   self.Rows = self:SplitLines(text)
 
-  local last = self:SetEmptyRow()
-
   self.Caret = {1, 1}
   self.Start = {1, 1}
   self.Scroll = {1, 1}
@@ -1102,6 +1100,7 @@ function PANEL:SetText(text)
   self.Redo = {}
   self.Book = {ID = 0, Row = {}}
 
+  self:SetEmptyRow()
   self:RefreshView()
   self.ScrollBar:SetUp(self.Size[1], self:GetLineCount() - 1)
   self.ScrollBar:SetScroll(0)
@@ -1498,7 +1497,7 @@ function PANEL:SyntaxColorRowID(row)
         con("|"..tostring(tRow[#tRow][1]):sub(-(nL - 2),-1).."|", nL),
         con(tostring(self.Line):sub(self.Pos,self.Pos), 2)
       }
-      luapad.SetConsole(table.concat(tM, "\t"), "STAT_OK", sA, func, sN)
+      luapad.SetConsole(table.concat(tM, "\t"), "STAT_OK")
     end
   end
 
@@ -2003,9 +2002,7 @@ function PANEL:CustomOnTextChanged()
     if (text == g_NL) then
       return
     end
-    if (text == "end") then
-      local row = self.Rows[self.Caret[1]]
-    end
+    -- Implement closing construnctions here
   end
 
   self:SetSelection(text)
@@ -2207,7 +2204,9 @@ function PANEL:CustomOnKeyCodeTyped(code)
         self:ToSelection()
       end
     elseif (code == KEY_Q) then
-      self:GetParent():Close()
+      if(IsValid(luapad.Frame)) then
+        luapad.Frame:Close()
+      end
     elseif (code == KEY_S) then
       luapad.SaveScript()
     elseif (code == KEY_O) then
@@ -2431,10 +2430,7 @@ function PANEL:CustomOnKeyCodeTyped(code)
     end
   end
 
-  if (code == KEY_TAB or (control and (code == KEY_I or code == KEY_O))) then
-    if (code == KEY_O) then
-      shift = not shift
-    end
+  if (code == KEY_TAB or (control and (code == KEY_I))) then
     if (code == KEY_TAB and control) then
       shift = not shift
     end

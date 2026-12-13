@@ -17,11 +17,12 @@ local GLOB_CONFIG = {
   MAXMSL = 60000, -- As the maximum write string limit is 65532
   TIMSFM = {D = "%y/%m/%d", T = "%H:%M:%S"}, -- General timestamp format
   FMQUOT = "\"%s\"", -- Format something to put it in double quotes
-  PATENM = "[A-Z_]+", -- General pattern matching a enumeration key
+  PATENM = "^[A-Z_]+$", -- General pattern matching a enumeration key
   PATTKN = "^[a-zA-Z_][a-zA-Z0-9_]*$", -- Key must be a single identifier token
-  DELIMS = {V = "|", I = "\t", S = "_", N = "[\r\n]+", R = "\r\n?", L = "\n"}, -- Symbols for separators
+  DEFICO = {B = "page_white", V = "^[a-z0-9_]+$"}, -- Pattern to be used for icon matching validation
+  DELIMS = {V = "|", I = "\t", S = "_", N = "[\r\n]+", R = "\r\n?", L = "\n", T = "[\t\r\n]+"},
   TEMSRC = {N = "!", S = "#", F = "@"}, -- Symbols controlling the theme source
-  ADDFON = {B = "resource/fonts/%s", V = "[a-z0-9.]+"}, -- Where should the addon load the fonts
+  ADDFON = {B = "resource/fonts/%s", V = "^[a-z0-9_.]+$"}, -- Where should the addon load the fonts
   ADDONN = {"Luapad", "luapad"}, -- Generic addon name used for messages and hashes
   DATADR = {"data/", "luapad/"}, -- General data directory used in the entire application
   SAVTAB = {"settings/", "saved_tabs.txt"}, -- Saved tabs configuration from stream info
@@ -38,7 +39,7 @@ local GLOB_CONFIG = {
   KEYMTR = setmetatable({}, {__mode = "k"}), -- Weak keys, no cleanup needed
   PRESND = {OK = "ambient/water/drip%s.wav", WR = "ambient/energy/spark%s.wav", ER = "ambient/energy/zap%s.wav"},
   DATFMT = "%Y-%m-%d %H:%M:%S", -- Date and time general format
-  CFLAGS = bit.bor(FCVAR_ARCHIVE, FCVAR_PRINTABLEONLY, FCVAR_USERINFO),
+  CFLAGS = bit.bor(FCVAR_ARCHIVE, FCVAR_PRINTABLEONLY),
   RFLAGS = bit.bor(FCVAR_ARCHIVE, FCVAR_PRINTABLEONLY, FCVAR_REPLICATED, FCVAR_NOTIFY)
 }
 
@@ -63,6 +64,7 @@ for sS, sF in pairs(GLOB_CONFIG.PRESND) do
 end
 
 -- They can still do cs lua if you don't have 'sv_allowcslua 0'!!!
+local VAR_CSL = GetConVar("sv_allowcslua")
 local VAR_ADM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_adminonly",  1, GLOB_CONFIG.RFLAGS, "Makes the luapad addon admin usable only", 0, 1)
 local VAR_EDT = CreateConVar(GLOB_CONFIG.ADDONN[2].."_endataorg",  1, GLOB_CONFIG.RFLAGS, "File operation in the whole data folder", 0, 1)
 local VAR_GAM = CreateConVar(GLOB_CONFIG.ADDONN[2].."_engameorg",  1, GLOB_CONFIG.RFLAGS, "File operation in the whole game folder", 0, 1)
@@ -155,14 +157,15 @@ local ENABLE_FOLDER = {
 }
 
 local RESTRICTED_FILES = {
-  table.concat(GLOB_CONFIG.DATADR).."welcome.txt",
-  table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SAVTAB),
-  table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("cl"),
-  table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("sv"),
-  "addons/luapad/"..table.concat(GLOB_CONFIG.DATADR).."welcome.txt",
-  "addons/luapad/"..table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SAVTAB),
-  "addons/luapad/"..table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("cl"),
-  "addons/luapad/"..table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("sv"),
+  [(table.concat(GLOB_CONFIG.DATADR).."welcome.txt"):lower()] = true,
+  [(table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SAVTAB)):lower()] = true,
+  [(table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("cl")):lower()] = true,
+  [(table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("sv")):lower()] = true,
+  -- Relative to the addons folder if the files exists on a cloned local repository
+  [("addons/luapad/"..table.concat(GLOB_CONFIG.DATADR).."welcome.txt"):lower()] = true,
+  [("addons/luapad/"..table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SAVTAB)):lower()] = true,
+  [("addons/luapad/"..table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("cl")):lower()] = true,
+  [("addons/luapad/"..table.concat(GLOB_CONFIG.DATADR)..table.concat(GLOB_CONFIG.SYNTAX):format("sv")):lower()] = true,
 }
 
 local FMSYNTAX_HILIGHT = {
@@ -199,8 +202,9 @@ local FMSYNTAX_HILIGHT = {
 
 local PATPATH_CONVERT = {
   {GLOB_CONFIG.DELIMS.V.."+", ""},
-  {GLOB_CONFIG.DELIMS.I.."+", ""},
-  {"[\\/]+", "/"}, {"%.%./" , ""},
+  {GLOB_CONFIG.DELIMS.T.."+", ""},
+  {"[\\/]+", "/"}, {"[%.]+/", ""},
+  {"/%.+/" , "/"}, {"^%.+/" , ""},
   {"^%.+"  , "" }, {"%.+$"  , ""},
   {"^[/]+" , "" }, {"[/]+$" , ""}, Divr = "/",
   Save = {GLOB_CONFIG.DELIMS.I.."+", ""},
@@ -274,6 +278,33 @@ function luapad.ToIcon(sIco)
 end
 
 --[[
+ * Centralized theme directory
+ * sN > Bare theme name (no extension). Pass "*" for a file.Find mask
+ * Returns: Display path, DATA relative path, file name
+]]
+function luapad.GetThemeDir(sN)
+  local tD, tM = GLOB_CONFIG.DATADR, GLOB_CONFIG.THMDEF
+  local oB = table.concat(tD)..tM[1] -- data/luapad/themes/
+  local sB = tD[2]..tM[1]            -- luapad/themes/
+  local sF = tostring(sN or tM[2])..".txt"
+  return oB, sB, sF
+end
+
+--[[
+ * Validates an icon name from `icon16/`
+ * sIco > Icon name without extension
+ * sDef > Fallback when the icon is invalid (defaults to the page icon)
+ * Returns: Usable icon name, whether the passed icon was accepted
+]]
+function luapad.GetIcon(sIco, sDef)
+  local tC = GLOB_CONFIG.DEFICO
+  local sI = tostring(sIco or ""):Trim():lower()
+  local bI = (luapad.IsHere(sI) and sI:match(tC.V) ~= nil and
+              file.Exists("materials/"..luapad.ToIcon(sI), "GAME"))
+  return (bI and sI or tostring(sDef or tC.B)), bI
+end
+
+--[[
  * Protects from spam messages
 ]]
 local function canReplyTo(pUser)
@@ -293,6 +324,17 @@ local function luapadIsAdmin(oU, bS)
   if(not oU:IsPlayer()) then return false end
   if(bS) then return oU:IsSuperAdmin() end
   return oU:IsAdmin()
+end
+
+--[[
+ * Checks whenever the file is restricted
+ * sF > Fill file path to check against low hashes
+]]
+local function canRestrict(sF)
+  local sF = tostring(sF or ""):lower()
+  local bR = RESTRICTED_FILES[sF]
+  if(bR ~= nil) then return bR end
+  return false -- File not present
 end
 
 --[[
@@ -488,11 +530,17 @@ end
 
 local function runScriptHandler(sCon, sID, aSta, bSkp)
   if(SERVER) then return end
-  if(not (bSkp or canUserAccess(LocalPlayer()))) then return end
-
+  if(not bSkp) then -- Server broadcasts are already authorized
+    local pUser = LocalPlayer()
+    if(not canUserAccess(pUser)) then return end
+    -- Only non-super-admins in multiplayer are bound by sv_allowcslua
+    if(not (game.SinglePlayer() or luapadIsAdmin(pUser, true) or VAR_CSL:GetBool())) then
+      aSta(language.GetPhrase("luapad.execute.svclua"), "COMS_ER"); return
+    end -- Client side lua is disabled on the server
+  end
   local oR = CompileString(sCon, sID, false)
   if(isfunction(oR)) then -- Compiled successfully
-    local bS, sE = pcall(oR)
+    local bS, sE = xpcall(oR, debug.traceback)
     if bS then -- The code executes successfully
       aSta(language.GetPhrase("luapad.execute.ok"), "COMS_CL", sID)
     else -- The code gives an error at runtime
@@ -549,6 +597,8 @@ function luapad.SetStatus(sFmt, sKey, ...)
       local nF = math.max(((nT > 0) and ((255 * nC) / nT) or 0), 0)
       if(nF == 0) then return end -- Status message disabled
       -- Use the temporary color. Internal is just reference assign
+      -- Shared color object is intentional as the label is removed
+      -- When the label is removed all internals are garbage collected
       cTmc.r, cTmc.g = cDrw.r, cDrw.g
       cTmc.b, cTmc.a = cDrw.b, cDrw.a
       -- Remove the timer in case it is present
@@ -565,7 +615,8 @@ function luapad.SetStatus(sFmt, sKey, ...)
           local cBar = pLab:GetTextColor()
           cBar.a = math.Clamp(cBar.a - nF, 0, 255)
           pLab:SetTextColor(cBar)
-          if (cBar.a == 0) then timer.Remove(sI)
+          -- Increase robustness of float arithmetic
+          if (cBar.a <= 0) then timer.Remove(sI)
             if(IsValid(pLab)) then pLab:Remove() end
           end
         end)
@@ -621,156 +672,161 @@ end
 --[[
  Generates a Lua based syntax highlighting file
 ]]
-local function luapadSetSyntaxGlobals()
+local function luapadSetSyntaxGlobals(bForce)
   -- Generate a syntax highlighting configuration file based on the instance
   local tB, tS = GLOB_CONFIG.DATADR, GLOB_CONFIG.SYNTAX
   if(not file.IsDir(tB[2]..tS[1], "DATA")) then file.CreateDir(tB[2]..tS[1]) end
   local sG = tB[2]..table.concat(tS):format(SERVER and "sv" or "cl")
 
-  -- Check whenever the file has to be renewed and generate it again
   local bE, bA = file.Exists(sG, "DATA"), isAutoRenewDue(sG, "DATA")
-  if(bE and not bA) then return end -- Exists and not auto renewed
+  if(bE and not bA and not bForce) then return true end
 
-  -- Replace the file on the instance
-  local fS = file.Open(sG, "wb", "DATA")
-  if(not fS) then -- The file open attempt has failed
-    luapad.SetConsole("Failed opening globals: %s", "STAT_WR", sG)
-    return -- Exit the routine end report the status
-  end
+  -- In-memory buffer with the same Write method as a file handle
+  local fS = {Write = function(self, row) table.insert(self, tostring(row or "")) end}
 
-  -- Allocate placeholders for registry elements
-  local tMeta, tEnum, tPass = {}, {}, {}
-  local tX = FMSYNTAX_HILIGHT.X -- Terminate recurs early
-  local sN, sV = FMSYNTAX_HILIGHT.N, FMSYNTAX_HILIGHT.V
-  local sI, sH = FMSYNTAX_HILIGHT.I, FMSYNTAX_HILIGHT.H
+  local bS, sE = pcall(function()
+    -- Allocate placeholders for registry elements
+    local tMeta, tEnum, tPass = {}, {}, {}
+    local tX = FMSYNTAX_HILIGHT.X -- Terminate recurs early
+    local sN, sV = FMSYNTAX_HILIGHT.N, FMSYNTAX_HILIGHT.V
+    local sI, sH = FMSYNTAX_HILIGHT.I, FMSYNTAX_HILIGHT.H
 
-  local function extractStringKeys(tS, sB)
-    if(not istable(tS)) then return {} end
-    local tK = table.GetKeys(tS)
-    local sP, nD = GLOB_CONFIG.PATTKN, 0
-    for aK, aV in pairs(tK) do
-      if(not (isstring(aV) and aV:find(sP))) then
-        tK[aK] = nil; nD = nD + 1 -- The highlighter can never match this key
+    local function extractStringKeys(tS, sB)
+      if(not istable(tS)) then return {} end
+      local tK = table.GetKeys(tS)
+      local sP, nD = GLOB_CONFIG.PATTKN, 0
+      for aK, aV in pairs(tK) do
+        if(not (isstring(aV) and aV:find(sP))) then
+          tK[aK] = nil; nD = nD + 1 -- The highlighter can never match this key
+        end
       end
+      if(luapad.debugmode and sB and nD > 0) then
+        luapad.SetConsole("Syntax %s skipped %s non-token keys!", "STAT_WR", sB, nD)
+      end
+      return table.ClearKeys(tK, false)
     end
-    if(luapad.debugmode and sB and nD > 0) then
-      luapad.SetConsole("Syntax %s skipped %s non-token keys!", "STAT_WR", sB, nD)
-    end
-    return table.ClearKeys(tK, false)
-  end
 
-   -- Global registry includes itself
-  local function exportSyntax(sB, tS, iD, sK)
-    local iD, nU = math.max((tonumber(iD) or 0), 0), 0
-    if(iD > 5) then return end -- Recursion depth
-    if(tPass[tS]) then return end -- Already registered
-    tPass[tS] = true -- Mark this table as processed
-    local sD = GLOB_CONFIG.DELIMS.V
-    local sP, sK = GLOB_CONFIG.PATENM, tostring(sK or "")
-    local sU, rU = sB:gsub("^.-%[\"", ""):gsub("\"%]$", "")
-    local tK, sC = extractStringKeys(tS, sB), ("\"][\"")
-    local tU, bH, bS = sC:Explode(sU), true, false; nU = (#tU + 1)
-    table.sort(tK, function(u, v) return u < v end)
-    for iE = 1, #tK do -- Loop alphabetically
-      local vK = tK[iE]
-      local vE = tS[vK]
-      local vO = (iD == 0) and vK or (sK..sD..vK)
-      if(isfunction(vE)) then
-        if(bH) then bH = false
-          fS:Write(sB)
-          fS:Write(sH:format(sB))
-          fS:Write("\n")
-        end
-        bS = true
-        fS:Write(sB)
-        fS:Write(sI:format(vK))
-        fS:Write(sV:format("f"))
-        fS:Write("\n")
-      elseif(string.upper(vK) == vK and vK:match(sP)) then
-        if(bH) then bH = false
-          fS:Write(sB)
-          fS:Write(sH:format(sB))
-          fS:Write("\n")
-        end
-        if(rU == 0) then table.insert(tEnum, vK) else
-          tU[nU] = vK; bS = true -- Register local enums
-          table.insert(tEnum, table.concat(tU, sC))
-        end -- Nothing is replaced no keys registered
-      elseif(istable(vE)) then
-        if(not table.IsEmpty(vE) and not tX[vO]) then
+     -- Global registry includes itself
+    local function exportSyntax(sB, tS, iD, sK)
+      local iD, nU = math.max((tonumber(iD) or 0), 0), 0
+      if(iD > 5) then return end -- Recursion depth
+      if(tPass[tS]) then return end -- Already registered
+      tPass[tS] = true -- Mark this table as processed
+      local sD = GLOB_CONFIG.DELIMS.V
+      local sP, sK = GLOB_CONFIG.PATENM, tostring(sK or "")
+      local sU, rU = sB:gsub("^.-%[\"", ""):gsub("\"%]$", "")
+      local tK, sC = extractStringKeys(tS, sB), ("\"][\"")
+      local tU, bH = sC:Explode(sU), true; nU = (#tU + 1)
+      table.sort(tK, function(u, v) return u < v end)
+      for iE = 1, #tK do -- Loop alphabetically
+        local vK = tK[iE]
+        local vE = tS[vK]
+        local vO = (iD == 0) and vK or (sK..sD..vK)
+        if(isfunction(vE)) then
           if(bH) then bH = false
             fS:Write(sB)
             fS:Write(sH:format(sB))
             fS:Write("\n")
           end
-          local bF = exportSyntax(sB..sI:format(vK), vE, iD + 1, vO)
+          fS:Write(sB)
+          fS:Write(sI:format(vK))
+          fS:Write(sV:format("f"))
+          fS:Write("\n")
+        elseif(istable(vE)) then
+          if(not table.IsEmpty(vE) and not tX[vO]) then
+            if(bH) then bH = false
+              fS:Write(sB)
+              fS:Write(sH:format(sB))
+              fS:Write("\n")
+            end
+            exportSyntax(sB..sI:format(vK), vE, iD + 1, vO)
+          end
+        elseif(string.upper(vK) == vK and vK:match(sP)) then
+          if(bH) then bH = false
+            fS:Write(sB)
+            fS:Write(sH:format(sB))
+            fS:Write("\n")
+          end
+          if(rU == 0) then table.insert(tEnum, vK) else
+            tU[nU] = vK -- Register local enums
+            table.insert(tEnum, table.concat(tU, sC))
+          end -- Nothing is replaced no keys registered
         end
       end
     end
-    return bS
-  end
 
-  fS:Write("-- This is an automatically generated cache file on the server-side\n")
-  fS:Write("-- The content includes global functions, meta-tables, and enumerations\n")
-  fS:Write("-- Don't touch it, or you'll probably mess up your syntax highlighting\n")
-  fS:Write("-- The timestamp of this generated file is ["..os.date(GLOB_CONFIG.DATFMT).."]\n")
+    fS:Write("-- This is an automatically generated cache file on the "..(SERVER and "server" or "client").."\n")
+    fS:Write("-- The content includes global functions, meta-tables, and enumerations\n")
+    fS:Write("-- Don't touch it, or you'll probably mess up your syntax highlighting\n")
+    fS:Write("-- The timestamp of this generated file is ["..os.date(GLOB_CONFIG.DATFMT).."]\n")
 
-  fS:Write("\n-- Global functions and libraries\n\n")
-  local tK = extractStringKeys(_G) -- Global registry includes itself
-  table.sort(tK, function(u, v) return u < v end); exportSyntax(sN, _G)
+    fS:Write("\n-- Global functions and libraries\n\n")
+    exportSyntax(sN, _G) -- Global registry includes itself
 
-  local nE = #tEnum
-  if(nE > 0) then
-    fS:Write("\n-- Enumerations\n\n")
-    table.sort(tEnum, function(u, v) return u < v end)
-    for iE = 1, nE do -- Loop alphabetically
-      local sK = tEnum[iE]
-      fS:Write(sN)
-      fS:Write(sI:format(sK))
-      fS:Write(sV:format("e"))
-      fS:Write("\n")
-    end
-  end
-
-  fS:Write("\n-- Meta-tables\n\n")
-  -- https://wiki.facepunch.com/gmod/Enums/TYPE
-  local sS = "-- Source: [%s][%s]\n"
-  local tK = table.GetKeys(FMSYNTAX_METATYP)
-  table.sort(tK, function(u, v) return u < v end)
-  for iM = 1, #tK do -- Loop alphabetically
-    local sC = tK[iM]
-    local vM = FMSYNTAX_METATYP[sC]
-    if (vM.ID) then -- Type exists in TypeID
-      local mM = FindMetaTable(sC)
-      if(mM and istable(mM)) then
-        local tK, bH = extractStringKeys(mM, sC), true
-        for iK = 1, #tK do
-          local n = tK[iK]
-          local e = mM[n]
-          if (isfunction(e) and not tMeta[n]) then
-            if(bH) then bH = false
-              fS:Write(sS:format(tostring(vM.ID), sC))
-            end
-            fS:Write(sN)
-            fS:Write(sI:format(n))
-            fS:Write(sV:format("m"))
-            fS:Write("\n"); tMeta[n] = true
-          end
-        end; if(not bH) then fS:Write("\n") end
+    local nE = #tEnum
+    if(nE > 0) then
+      fS:Write("\n-- Enumerations\n\n")
+      table.sort(tEnum, function(u, v) return u < v end)
+      for iE = 1, nE do -- Loop alphabetically
+        local sK = tEnum[iE]
+        fS:Write(sN)
+        fS:Write(sI:format(sK))
+        fS:Write(sV:format("e"))
+        fS:Write("\n")
       end
     end
+
+    fS:Write("\n-- Meta-tables\n\n")
+    -- https://wiki.facepunch.com/gmod/Enums/TYPE
+    local sS = "-- Source: [%s][%s]\n"
+    local tK = table.GetKeys(FMSYNTAX_METATYP)
+    table.sort(tK, function(u, v) return u < v end)
+    for iM = 1, #tK do -- Loop alphabetically
+      local sC = tK[iM]
+      local vM = FMSYNTAX_METATYP[sC]
+      if (vM.ID) then -- Type exists in TypeID
+        local mM = FindMetaTable(sC)
+        if(mM and istable(mM)) then
+          local tK, bH = extractStringKeys(mM, sC), true
+          for iK = 1, #tK do
+            local n = tK[iK]
+            local e = mM[n]
+            if (isfunction(e) and not tMeta[n]) then
+              if(bH) then bH = false
+                fS:Write(sS:format(tostring(vM.ID), sC))
+              end
+              fS:Write(sN)
+              fS:Write(sI:format(n))
+              fS:Write(sV:format("m"))
+              fS:Write("\n"); tMeta[n] = true
+            end
+          end; if(not bH) then fS:Write("\n") end
+        end
+      end
+    end
+
+    local sQ, sD = GLOB_CONFIG.FMQUOT, GLOB_CONFIG.DATADR[1]
+    local sP = sQ:format(GLOB_CONFIG.FFDRPT:format(sD..sG, ""))
+    local sC = sQ:format("COMS_"..(SERVER and "SV" or "CL"))
+    local sF = sQ:format("Syntax imported: %s")
+    local sT = "luapad.SetConsole(%s, %s, %s)\n"
+    fS:Write("-- Write a console message for the imported syntax\n")
+    fS:Write(sT:format(sF, sC, sP))
+  end)
+
+  if(not bS) then -- The old file on disk is untouched
+    luapad.SetConsole("Syntax generation failed: %s", "STAT_ER", sE)
+    return false
   end
 
-  local sQ, sD = GLOB_CONFIG.FMQUOT, GLOB_CONFIG.DATADR[1]
-  local sP = sQ:format(GLOB_CONFIG.FFDRPT:format(sD..sG, ""))
-  local sC = sQ:format("COMS_"..(SERVER and "SV" or "CL"))
-  local sF = sQ:format("Syntax imported: %s")
-  local sT = "luapad.SetConsole(%s, %s, %s)\n"
-  fS:Write("-- Write a console message for the imported syntax\n") 
-  fS:Write(sT:format(sF, sC, sP))
-  
-  fS:Flush(); fS:Close()
+  if(#fS == 0) then -- Nothing generated: keep the old file
+    luapad.SetConsole("Syntax generation produced nothing: %s", "STAT_WR", sG)
+    return false
+  end
+
+  file.Write(sG, table.concat(fS))
   luapad.SetConsole("Syntax globals generated: %s", "STAT_OK", sG)
+  return true
 end
 
 --[[
@@ -778,6 +834,13 @@ end
  * Never "GAME", so download/ is never involved
  * The file can only fill luapad._sG and log to the console
  * sR > "cl" or "sv", which realm's tokens the file holds
+ * Client-side syntax: This is generated direly on the client
+ *   machine regardless of a connection to a server or not
+ * Server-side file is supposed to be generated in single
+ *   player because it is very dangerous to be networked via
+ *   remote Lua code execution in the downloads the folder
+ *   The attacker can potentially inject a harmful source code
+ *   That's why server side is generated in SP then loaded if present
  * Return: Boolean success status
 ]]
 local function luapadLoadSyntax(sR)
@@ -793,9 +856,18 @@ local function luapadLoadSyntax(sR)
 end
 
 -- Load the client tokens. When present the server tokens also
-local function luapadSyntaxInit() -- Create an action routine generator
-  luapadSetSyntaxGlobals() -- Client tokens, generated after everything has loaded
-  if(luapadLoadSyntax("cl")) then luapadLoadSyntax("sv") else -- Fallback
+local function luapadSyntaxInit(pPly, sCmd, tArg)
+  local bForce = (sCmd ~= nil) -- Console command forces renewal
+  if(SERVER) then -- The server only produces the file for the SP / listen host client
+    if(not game.IsDedicated()) then luapadSetSyntaxGlobals(bForce) end
+    return
+  end
+  -- Drop stale tokens. Keep the table reference the editor may hold
+  if(luapad._sG) then table.Empty(luapad._sG) end
+  luapadSetSyntaxGlobals(bForce) -- Client tokens, generated after everything has loaded
+  if(luapadLoadSyntax("cl")) then -- Try to lod the client generated tokens
+    luapadLoadSyntax("sv") -- Present only in SP or on a listen server host
+  else -- Client tokens environment file is missing. Load the addon fallback
     include(GLOB_CONFIG.DATADR[2].."syntax_globals.lua") -- Shipped tokens fallback
   end
 end
@@ -807,7 +879,10 @@ else
   hook.Remove("InitPostEntity", GLOB_CONFIG.ADDONN[2]..".SyntaxLoad")
   hook.Add("InitPostEntity", GLOB_CONFIG.ADDONN[2]..".SyntaxLoad", luapadSyntaxInit)
 end
-concommand.Add(GLOB_CONFIG.ADDONN[2].."_syntax_reload", luapadSyntaxInit) -- Console command
+
+if(CLIENT) then
+  concommand.Add(GLOB_CONFIG.ADDONN[2].."_syntax_reload", luapadSyntaxInit) -- Console command
+end
 
 if (SERVER) then
   util.AddNetworkString(GLOB_CONFIG.ADDONN[2]..".Upload")
@@ -846,7 +921,7 @@ if (SERVER) then
   net.Receive(GLOB_CONFIG.ADDONN[2]..".AdminSetting",
     function(len, ply) -- Always admin, regardless of `luapad_adminonly`
       if(not canUserAccess(ply, true)) then return end
-      local tC, sP = GLOB_CONFIG.VARADM, GLOB_CONFIG.ADDONN[2]
+      local tC = GLOB_CONFIG.VARADM
       local nN, nU, nC = net.ReadUInt(8), 0, #tC
 
       if(nN > nC) then
@@ -887,7 +962,7 @@ if (SERVER) then
 
   net.Receive(GLOB_CONFIG.ADDONN[2]..".Upload",
     function(len, ply)
-      -- Superadmins only. A denied player gets the throttled chat message
+      -- Super-admins only. A denied player gets the throttled chat message
       -- and its payload is never read from the net message
       if(not canUserAccess(ply, true)) then return end
 
@@ -897,7 +972,7 @@ if (SERVER) then
 
       local oR = CompileString(sS, sI, false)
       if(isfunction(oR)) then -- Compiled successfully
-        local bS, sR = pcall(oR)
+        local bS, sR = xpcall(oR, debug.traceback)
         if bS then -- The code executes successfully
           sK, sE, cM, vA = "luapad.execute.ok", "Execute %s successfully!", "COMS_SV", sI
         else -- The code gives an error at runtime
@@ -968,20 +1043,25 @@ end
 
 --[[
  * Shows a standard confirmation dialog window
- * sMsg  > The message being send to the user
- * sTxt  > Enable text entry and fill it with this value
- * fnSuc > Function to run then the left button is clicked
- * fnDsc > Function to run then the right button is clicked
- * sSuc  > Label to use for the left button
- * sDsc  > Label to use for the right button
+ * sMsg > The already translated message being send to the user
+ * sTxt > Enable text entry and fill it with this value
+ * ...  > Button pairs in order: label, function (the function is optional)
+ *        Labels are already translated by the caller
+ *        Option 1 also runs when Enter is pressed in the text entry
 ]]
-function luapad.ShowConfirmDialog(sMsg, sTxt, fnSuc, fnDsc, sSuc, sDsc)
+function luapad.ShowConfirmDialog(sMsg, sTxt, ...)
   if(SERVER) then return end
+
+  -- Collect the button options as label/function pairs
+  local tB, tA, nA = {}, table.Pack(...)
+  for iD = 1, nA, 2 do
+    table.insert(tB, {L = tA[iD], F = tA[iD + 1]})
+  end
 
   local pFrame = vgui.Create("DFrame")
   if(not IsValid(pFrame)) then return end
 
-  pFrame:SetTitle(GLOB_CONFIG.ADDONN[1])
+  pFrame:SetTitle(language.GetPhrase("luapad.dialog.title"):format(GLOB_CONFIG.ADDONN[1]))
   pFrame:SetDraggable(false)
   pFrame:ShowCloseButton(false)
   pFrame:SetBackgroundBlur(true)
@@ -996,21 +1076,38 @@ function luapad.ShowConfirmDialog(sMsg, sTxt, fnSuc, fnDsc, sSuc, sDsc)
   local pMesg = vgui.Create("DLabel", pSors)
   if(not IsValid(pMesg)) then return end
 
-  pMesg:SetText(sMsg or "<Message text here>")
+  pMesg:SetText(tostring(sMsg or ""))
   pMesg:SizeToContents()
   pMesg:SetContentAlignment(5)
   pMesg:SetTextColor(color_white)
+
+  --[[
+   * Closes the dialog and runs the option function
+   * The first option reports as accept, the rest as cancel
+   * iD > Option index
+   * sK > Error phrase key override (text entry Enter)
+  ]]
+  local function runOption(iD, sK)
+    local tO = tB[iD]
+    local vV = (pText and pText:GetValue() or nil) -- Read before the frame closes
+    pFrame:Close()
+    if(not isfunction(tO.F)) then return end -- Plain close button
+    local sP = ((iD == 1) and "accept" or "cancel")
+    if(pText) then
+      local bS, sE = pcall(tO.F, vV); if(not bS) then
+        luapad.SetStatus(sK or ("luapad.dialog."..sP.."_val_err"), "STAT_ER", vV, sE) end
+    else
+      local bS, sE = pcall(tO.F); if(not bS) then
+        luapad.SetStatus("luapad.dialog."..sP.."_err", "STAT_ER", sE) end
+    end
+  end
 
   if(luapad.IsHere(sTxt)) then
     pText = vgui.Create("DTextEntry", pSors)
     if(not IsValid(pText)) then return end
 
     pText:SetText(tostring(sTxt or ""))
-    pText.OnEnter = function()
-      pFrame:Close()
-      local bS, sE = pcall(fnSuc, pText:GetValue()); if(not bS) then
-        luapad.SetStatus("luapad.dialog.enter_err", "STAT_ER", pText:GetValue(), sE) end
-    end
+    pText.OnEnter = function() runOption(1, "luapad.dialog.enter_err") end
   end
 
   local pBase = vgui.Create("DPanel", pFrame)
@@ -1019,50 +1116,24 @@ function luapad.ShowConfirmDialog(sMsg, sTxt, fnSuc, fnDsc, sSuc, sDsc)
   pBase:SetTall(30)
   pBase:SetPaintBackground(false)
 
-  local pA = vgui.Create("DButton", pBase)
-  if(not IsValid(pA)) then return end
-  pA:SetText( sSuc or "#dialog.ok" )
-  pA:SizeToContents()
-  pA:SetTall(20)
-  pA:SetWide(pA:GetWide() + 20)
-  pA:SetPos(5, 5)
-  pA.DoClick = function()
-    pFrame:Close()
-    if(pText) then
-      local bS, sE = pcall(fnSuc, pText:GetValue()); if(not bS) then
-        luapad.SetStatus("luapad.dialog.accept_val_err", "STAT_ER", pText:GetValue(), sE) end
-    else
-      local bS, sE = pcall(fnSuc); if(not bS) then
-        luapad.SetStatus("luapad.dialog.accept_err", "STAT_ER", sE) end
-    end
+  -- Lay out the buttons left to right in the option order
+  local nX = 5
+  for iD = 1, #tB do
+    local pB = vgui.Create("DButton", pBase)
+    if(not IsValid(pB)) then return end
+    pB:SetText(tostring(tB[iD].L or iD))
+    pB:SizeToContents()
+    pB:SetTall(20)
+    pB:SetWide(pB:GetWide() + 20)
+    pB:SetPos(nX, 5)
+    pB.DoClick = function() runOption(iD) end
+    nX = nX + pB:GetWide() + 5
   end
 
-  local pC = vgui.Create("DButton", pBase)
-  if(not IsValid(pC)) then return end
-
-  pC:SetText(sDsc or "#dialog.cancel")
-  pC:SizeToContents()
-  pC:SetTall(20)
-  pC:SetWide(pC:GetWide() + 20)
-  pC:SetPos(5, 5)
-  pC.DoClick = function()
-    pFrame:Close()
-    if (fnDsc) then
-      if(pText) then
-        local bS, sE = pcall(fnDsc, pText:GetValue()); if(not bS) then
-          luapad.SetStatus("luapad.dialog.cancel_val_err", "STAT_ER", pText:GetValue(), sE) end
-      else
-        local bS, sE = pcall(fnDsc); if(not bS) then
-          luapad.SetStatus("luapad.dialog.cancel_err", "STAT_ER", sE) end
-      end
-    end
-  end
-  pC:MoveRightOf(pA, 5)
-
-  pBase:SetWide(pA:GetWide() + 5 + pC:GetWide() + 10)
+  pBase:SetWide(nX)
 
   local nW, nH = pMesg:GetSize()
-  nW = math.max( nW, 400 )
+  nW = math.max(nW, 400, nX) -- Many options must still fit
 
   pFrame:SetSize(nW + 50, nH + 25 + 75 + 10)
   pFrame:Center()
@@ -1197,6 +1268,10 @@ function luapad.SaveTabs()
   luapad.SetStatus("luapad.tabs.export_ok", "STAT_OK", oB, sN)
 end
 
+--[[
+ * Loads the tabs form the configuration snapshot
+ * If a tab is loaded from the game folder it must be read only
+]]
 function luapad.LoadTabs()
   if(SERVER) then return end
   local pS = luapad.PropertySheet
@@ -1217,14 +1292,16 @@ function luapad.LoadTabs()
   end
   luapad.CloseTabAll() -- The * symbol is invalid for a file name
   local tD = GLOB_CONFIG.DELIMS
-  local tW, aT = tD.N:Explode(sF, true), nil
+  local tW, aT, nS  = tD.N:Explode(sF, true), nil, 0
   for iD = 1, #tW do -- Basically we have one tab on one line
     local tO = tD.I:Explode(tW[iD]) -- Empty lines are excluded
     local bA = (string.sub(tO[1], 1, 1) == "*") -- File name starts with * when active
     if(bA) then tO[1] = string.sub(tO[1], 2, -1) end
     local bB, sB, oB, pT = luapad.GetPath(tO[2])
-    if(tO[1] ~= "" and tO[2] ~= "") then -- No name to identify the file
-      if(bB) then -- Load a tab relative to the data folder
+    if(luapad.IsHere(tO[1]) and luapad.IsHere(tO[2])) then -- No name to identify the file
+      if(not canOperateIn(oB)) then nS = nS + 1 -- Same restriction as the file browser
+        luapad.SetConsole("Saved tab [%s] skipped (restricted): %s%s", "STAT_WR", iD, oB, tO[1])
+      elseif(bB) then -- Load a tab relative to the data folder
         pT = luapad.AddTab(tO[1], file.Read(sB..tO[1], "DATA"), oB, unpack(tO, 3))
       else -- Load a tab relative to the game folder
         pT = luapad.AddTab(tO[1], file.Read(oB..tO[1], "GAME"), oB, unpack(tO, 3))
@@ -1237,7 +1314,12 @@ function luapad.LoadTabs()
     pS:SetActiveTab(aT)
     pS:SetActiveTabToTitle()
   end
-  luapad.SetStatus("luapad.tabs.import_ok", "STAT_OK", oB, sN)
+  -- Show the tab status in case some are skipped
+  if(nS > 0) then
+    luapad.SetStatus("luapad.tabs.load_skip", "STAT_WR", oB, sN, nS)
+  else
+    luapad.SetStatus("luapad.tabs.import_ok", "STAT_OK", oB, sN)
+  end
 end
 
 function luapad.Toggle()
@@ -1340,17 +1422,17 @@ function luapad.Toggle()
     if(IsValid(pN)) then
       local tS = pN:GetPanel():GetStreamInfo()
       local sA = GLOB_CONFIG.FFDRPT:format(tS.Path, tS.Name)
-      luapad.Frame:SetTitle(sN .. " - " .. sA)
+      luapad.Frame:SetTitle(sN .. ": " .. sA)
     elseif(IsValid(pO)) then
       local tS = pO:GetPanel():GetStreamInfo()
       local sA = GLOB_CONFIG.FFDRPT:format(tS.Path, tS.Name)
-      luapad.Frame:SetTitle(sN .. " - " .. sA)
+      luapad.Frame:SetTitle(sN .. ": " .. sA)
     else
       local pA = self:GetTabSwitch()
       if(not IsValid(pA)) then return end
       local tS = pA:GetPanel():GetStreamInfo()
       local sA = GLOB_CONFIG.FFDRPT:format(tS.Path, tS.Name)
-      luapad.Frame:SetTitle(sN .. " - " .. sA)
+      luapad.Frame:SetTitle(sN .. ": " .. sA)
     end
   end
 
@@ -1360,7 +1442,7 @@ function luapad.Toggle()
     local sN = GLOB_CONFIG.ADDONN[1]
     local tS = pA:GetPanel():GetStreamInfo()
     local sA = GLOB_CONFIG.FFDRPT:format(tS.Path, tS.Name)
-    luapad.Frame:SetTitle(sN .. " - " .. sA)
+    luapad.Frame:SetTitle(sN .. ": " .. sA)
   end
 
   function luapad.PropertySheet:GetTabIndex(vTre, iOrg, bNop)
@@ -1434,19 +1516,19 @@ function luapad.Toggle()
   luapad.Statusbar:Dock(TOP)
   luapad.Statusbar:InvalidateLayout(true)
 
-  luapad.AddToolbarItem("New (CTRL + N) / Active tab origin", "page_add"   , luapad.NewTab    , luapad.NewTabActive)
-  luapad.AddToolbarItem("Open (CTRL + O) / Open file menu"  , "folder_page", luapad.OpenScript, luapad.OpenBrowseMenu)
-  luapad.AddToolbarItem("Save (CTRL + S) / Save all tabs"   , "disk"       , luapad.SaveScript, luapad.SaveAll)
-  luapad.AddToolbarItem("Save As (CTRL + ALT + S)"          , "page_save"  , luapad.SaveAsScript)
+  luapad.AddToolbarItem("luapad.toolbar.tip.new"       , "page_add"   , luapad.NewTab    , luapad.NewTabActive)
+  luapad.AddToolbarItem("luapad.toolbar.tip.open"      , "folder_page", luapad.OpenScript, luapad.OpenBrowseMenu)
+  luapad.AddToolbarItem("luapad.toolbar.tip.save"      , "disk"       , luapad.SaveScript, luapad.SaveAll)
+  luapad.AddToolbarItem("luapad.toolbar.tip.saveas"    , "page_save"  , luapad.SaveAsScript)
   luapad.AddToolbarSpacer()
-  luapad.AddToolbarItem("Execute / Execute menu", "script_lightning", luapad.RunScriptClient , luapad.OpenExecuteMenu)
-  luapad.AddToolbarItem("Refresh / Refresh menu", "page_refresh"    , luapad.RefreshTabActive, luapad.OpenRefreshMenu)
-  luapad.AddToolbarItem("Close / Close menu"    , "page_delete"     , luapad.CloseTabActive  , luapad.OpenCloseMenu)
+  luapad.AddToolbarItem("luapad.toolbar.tip.execute", "script_lightning", luapad.RunScriptClient , luapad.OpenExecuteMenu)
+  luapad.AddToolbarItem("luapad.toolbar.tip.refresh", "page_refresh"    , luapad.RefreshTabActive, luapad.OpenRefreshMenu)
+  luapad.AddToolbarItem("luapad.toolbar.tip.close"  , "page_delete"     , luapad.CloseTabActive  , luapad.OpenCloseMenu)
   luapad.AddToolbarSpacer()
-  luapad.AddToolbarItem("Settings user / Settings admin", "cog", luapad.OpenSettingsUser, luapad.OpenSettingsAdmin)
-  luapad.AddToolbarItem("Change font / Font menu", "style", luapad.SetFontEntry, luapad.OpenFontMenu)
-  luapad.AddToolbarItem("Apply theme / Theme menu", "folder_palette", luapad.SetThemeEntry, luapad.OpenThemeMenu)
-  luapad.AddToolbarItem("Load tabs / Save tabs"   , "briefcase" , luapad.LoadTabs, luapad.SaveTabs)
+  luapad.AddToolbarItem("luapad.toolbar.tip.settings", "cog", luapad.OpenSettingsUser, luapad.OpenSettingsAdmin)
+  luapad.AddToolbarItem("luapad.toolbar.tip.font", "style", luapad.SetFontEntry, luapad.OpenFontMenu)
+  luapad.AddToolbarItem("luapad.toolbar.tip.theme", "folder_palette", luapad.SetThemeEntry, luapad.OpenThemeMenu)
+  luapad.AddToolbarItem("luapad.toolbar.tip.tabs"   , "briefcase" , luapad.LoadTabs, luapad.SaveTabs)
 
   if (file.Exists(GLOB_CONFIG.DATADR[2]..table.concat(GLOB_CONFIG.SAVTAB), "DATA")) then
     luapad.LoadTabs()
@@ -1462,7 +1544,7 @@ end
 
 --[[
  * This can add a custom item to the toolbar that adds custom behavior
- * vTip      > Tooltip used for help text
+ * vTip      > Tooltip used for help text (phrase key or plain text)
  * sIco      > Image icon to be displayed with
  * act(LRMD) > Action functions done by the user mouse
 ]]
@@ -1476,7 +1558,9 @@ function luapad.AddToolbarItem(vTip, sIco, actL, actR, actM, actD)
   if(not IsValid(pBut)) then return end
   -- Configure image and help text
   pBut:SetImage(luapad.ToIcon(sIco or "lightning"))
-  if(luapad.IsHere(vTip)) then pBut:SetTooltip(tostring(vTip)) end
+  if(luapad.IsHere(vTip)) then -- Phrase key or plain text for custom items
+    pBut:SetTooltip(language.GetPhrase(tostring(vTip)))
+  end
   pBut:SetSize(nS, nS) -- Make the button a square image that runs functions
   -- Do not pass the button reference here unless the button must be changed
   if(actL) then
@@ -1748,6 +1832,89 @@ function luapad.GetSizeTabView(vTre)
 end
 
 --[[
+ * Sets or clears the custom tab label (stream info Term)
+ * vTre > The tab to rename (defaults to the active tab)
+ * sL   > New label. Empty or equal to the file name clears it
+]]
+function luapad.SetTabLabel(vTre, sL)
+  if(SERVER) then return end
+  local pS = luapad.PropertySheet
+  if(not IsValid(pS)) then return end
+  local pT = pS:GetTabSwitch(vTre)
+  if(not IsValid(pT)) then return end
+  local tS = pT:GetStreamInfo()
+  local sD = GLOB_CONFIG.DELIMS.T
+  -- Tabs and new lines are separators in the saved tabs file
+  local sL = tostring(sL or ""):gsub(sD, " "):Trim()
+  if(not luapad.IsHere(sL) or sL == tS.Name) then
+    tS.Term = nil -- Back to the file name
+    luapad.SetStatus("luapad.tabs.label_clear", "STAT_OK", tS.Name)
+  else
+    tS.Term = sL
+    luapad.SetStatus("luapad.tabs.label_set", "STAT_OK", tS.Name, sL)
+  end
+  pT:SetText(tS.Term or tS.Name)
+  pT:InvalidateLayout()
+  pS:InvalidateLayout()
+end
+
+--[[
+ * Sets or clears the custom tab icon (stream info Icon)
+ * vTre > The tab to change (defaults to the active tab)
+ * sI   > Icon name from `icon16/` without extension
+ *        Empty restores the icon associated with the file extension
+ * sD   > Forced default icon when provided
+]]
+function luapad.SetTabIcon(vTre, sI, sD)
+  if(SERVER) then return end
+  local pS = luapad.PropertySheet
+  if(not IsValid(pS)) then return end
+  local pT = pS:GetTabSwitch(vTre)
+  if(not IsValid(pT)) then return end
+  local tS = pT:GetStreamInfo()
+  local sI = tostring(sI or ""):Trim():lower()
+  if(not luapad.IsHere(sI)) then -- Back to the file extension icon
+    local sE = string.GetExtensionFromFilename(tS.Name)
+    local tE = (luapad.IsHere(sE) and ENABLE_EXTENS[sE:lower()] or nil)
+    tS.Icon = luapad.GetIcon(tE and tE.Icon or nil, sD)
+    luapad.SetStatus("luapad.tabs.icon_clear", "STAT_OK", tS.Name, tS.Icon)
+  else -- The icon must be an existing file name
+    local sV, bV = luapad.GetIcon(sI, sD)
+    if(not bV) then
+      luapad.SetStatus("luapad.tabs.icon_miss", "STAT_ER", sI); return
+    end
+    tS.Icon = sV
+    luapad.SetStatus("luapad.tabs.icon_set", "STAT_OK", tS.Name, sV)
+  end
+  pT:SetImage(luapad.ToIcon(tS.Icon))
+  pT:InvalidateLayout()
+  pS:InvalidateLayout()
+end
+
+--[[
+ * Moves the caret to the beginning of a given row
+ * vTre > The tab to move in (defaults to the active tab)
+ * vR   > Row number to go to. Must be between 1 and the row count
+]]
+function luapad.GoToLine(vTre, vR)
+  if(SERVER) then return end
+  local pS = luapad.PropertySheet
+  if(not IsValid(pS)) then return end
+  local pT = pS:GetTabSwitch(vTre)
+  if(not IsValid(pT)) then return end
+  local pA = pT:GetTextArea()
+  if(not IsValid(pA)) then return end
+  local nM, iR = pA:GetRownum(), tonumber(vR)
+  if(not iR or iR ~= math.floor(iR) or iR < 1 or iR > nM) then
+    luapad.SetStatus("luapad.goto.invalid", "STAT_ER", tostring(vR or ""), nM); return
+  end
+  pS:SetActiveTab(pT) -- The row must be visible to the user
+  pA:SetCaret({iR, 1}, {iR, 1})
+  pA:RequestFocus()
+  luapad.SetStatus("luapad.goto.ok", "STAT_OK", iR, nM)
+end
+
+--[[
  * Attaches the view options to a tab menu
  * pMenu > The sub-menu being populated
  * vTre  > The tab the options apply to
@@ -1761,15 +1928,60 @@ local function luapadAttachSettingMenu(pMenu, vTre)
   if(not IsValid(pT)) then return end
   local pA, pO = pT:GetTextArea()
   if(not IsValid(pA)) then return end
+  -- Rename the tab label. Empty restores the file name
+  pO = pMenu:AddOption(language.GetPhrase("luapad.menu.settings.label"), function()
+    local tS = pT:GetStreamInfo()
+    luapad.ShowConfirmDialog(
+      language.GetPhrase("luapad.dialog.tab.label"),
+      (tS.Term or tS.Name), -- Prefill with what the tab shows now
+      language.GetPhrase("luapad.dialog.button.save"), function(sName)
+        luapad.SetTabLabel(pT, sName)
+      end,
+      language.GetPhrase("luapad.dialog.button.reset"), function()
+        luapad.SetTabLabel(pT, "") -- Drop the custom label
+      end,
+      language.GetPhrase("luapad.dialog.button.cancel"))
+  end)
+  pO:SetImage(luapad.ToIcon("tag_blue_edit"))
+  pO:SetTooltip(language.GetPhrase("luapad.menu.settings.label.tip"))
+  -- Change the tab icon. Empty restores the file extension icon
+  pO = pMenu:AddOption(language.GetPhrase("luapad.menu.settings.icon"), function()
+    local tS = pT:GetStreamInfo()
+    luapad.ShowConfirmDialog(
+      language.GetPhrase("luapad.dialog.tab.icon"),
+      tS.Icon, -- Prefill with the current icon name
+      language.GetPhrase("luapad.dialog.button.save"), function(sIcon)
+        luapad.SetTabIcon(pT, sIcon)
+      end,
+      language.GetPhrase("luapad.dialog.button.reset"), function()
+        luapad.SetTabIcon(pT, "") -- Drop the custom icon
+      end,
+      language.GetPhrase("luapad.dialog.button.cancel"))
+  end)
+  pO:SetImage(luapad.ToIcon("image_edit"))
+  pO:SetTooltip(language.GetPhrase("luapad.menu.settings.icon.tip"))
+  -- Jump to a row. Prefill with the row the caret is on
+  pO = pMenu:AddOption(language.GetPhrase("luapad.menu.settings.goto"), function()
+    local tC = pA:GetTable().Caret
+    luapad.ShowConfirmDialog(
+      language.GetPhrase("luapad.dialog.tab.goto"):format(pA:GetRownum()),
+      tostring(tC and tC[1] or 1),
+      language.GetPhrase("luapad.dialog.button.goto"), function(sRow)
+        luapad.GoToLine(pT, sRow)
+      end,
+      language.GetPhrase("luapad.dialog.button.cancel"))
+  end)
+  pO:SetImage(luapad.ToIcon("text_list_numbers"))
+  pO:SetTooltip(language.GetPhrase("luapad.menu.settings.goto.tip"))
   -- Trim trailing or leading spaces
-  pO = pMenu:AddOption("Trim spaces", function()
+  pO = pMenu:AddOption(language.GetPhrase("luapad.menu.settings.trim"), function()
     local bSe = input.IsKeyDown(KEY_LSHIFT)
     local bSr = input.IsKeyDown(KEY_RSHIFT)
     pA:TrimSpaces(bSe or bSr)
   end)
   pO:SetImage(luapad.ToIcon("textfield_rename"))
-  pO:SetTooltip("Trims trailing spaces. Hold Shift to trim the leading spaces")
-  pO = pMenu:AddOption("Adjust gutter", function()
+  pO:SetTooltip(language.GetPhrase("luapad.menu.settings.trim.tip"))
+  pO = pMenu:AddOption(language.GetPhrase("luapad.menu.settings.gutter"), function()
     local iG = pA:GetGutterWidth()
     local bSe = input.IsKeyDown(KEY_LSHIFT)
     local bSr = input.IsKeyDown(KEY_RSHIFT)
@@ -1778,19 +1990,19 @@ local function luapadAttachSettingMenu(pMenu, vTre)
     pA:GetStreamInfo().Gwid = pA:GetGutterWidth()
   end)
   pO:SetImage(luapad.ToIcon("application_side_expand"))
-  pO:SetTooltip("Increases the gutter width. Hold Shift to decreases it")
+  pO:SetTooltip(language.GetPhrase("luapad.menu.settings.gutter.tip"))
   -- Show paragraph is disabled by default
-  pMenu:AddOption("Show paragraph", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.settings.paragraph"), function()
     pA:SetShowParagraph(not pA:GetShowParagraph())
     pA:GetStreamInfo().Shpg = pA:GetShowParagraph()
   end):SetImage(luapad.ToIcon(pA:GetShowParagraph() and "note_go" or "note"))
   -- Force it to insert tabs instead of spaces
-  pMenu:AddOption("Insert tab stop", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.settings.tabstop"), function()
     pA:SetTabInsert(not pA:GetTabInsert())
     pT:GetStreamInfo().Tabi = pA:GetTabInsert()
   end):SetImage(luapad.ToIcon(pA:GetTabInsert() and "tab_go" or "tab"))
   -- Enable word wrap only if the rows are long. Disabled by default
-  pMenu:AddOption("Word wrap", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.settings.wordwrap"), function()
     pA:SetWordWrap(not pA:GetWordWrap())
     pT:GetStreamInfo().Wrap = pA:GetWordWrap()
   end):SetImage(luapad.ToIcon(pA:GetWordWrap() and "book_go" or "book"))
@@ -1809,7 +2021,7 @@ local function luapadAttachFontMenu(pMenu, vTre)
   local pA = pT:GetTextArea()
   if(not IsValid(pA)) then return end
   local iF, tF, iD = pA:GetFontInfo()
-  pMenu:AddOption("Default", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.font.default"), function()
     local tS = pT:GetStreamInfo()
     pA:SetFontInfo(iD)
     tS.Font = pA:GetFontInfo()
@@ -1817,7 +2029,7 @@ local function luapadAttachFontMenu(pMenu, vTre)
   end):SetImage(luapad.ToIcon("shape_square_key"))
   -- Add font size options
   if(iF <= 0 or #tF == 0) then return end
-  local pIn, pOp = pMenu:AddSubMenu("Sizes")
+  local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.font.sizes"))
   if(not IsValid(pIn)) then return end
   pOp:SetIcon(luapad.ToIcon("text_uppercase"))
   for iS = 1, #tF do -- List all available sizes
@@ -1844,34 +2056,19 @@ local function luapadAttachThemeMenu(pMenu, vTre)
   local tD = GLOB_CONFIG.THMDEF
   local tT = GLOB_CONFIG.TEMSRC
   -- Export the current theme to a file
-  pMenu:AddOption("Export", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.theme.export"), function()
+    local oB, sB, sF = luapad.GetThemeDir()
     luapad.ShowConfirmDialog(
-      "You are about to save a theme under ["..tD[1].."], please enter the desired name.",
+      language.GetPhrase("luapad.dialog.theme.export"):format(oB),
       tD[2],
-      function(sName)
-        -- Configure parameters
-        local tV = GLOB_CONFIG.VALDFS
-        local sN = string.GetFileFromFilename(sName)
-        -- Perform parameter check
-        if(not luapad.IsHere(sN)) then
-          luapad.SetStatus("luapad.name.missing", "STAT_ER", sN)
-          return
-        end
-        if(not luapad.IsPath(sN)) then
-          luapad.SetStatus("luapad.name.reserved", "STAT_ER", sN)
-          return
-        end
-        if(sN:match(tV[1])) then
-          luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
-          return
-        end
-        -- Everything is valid so write the theme
-        luapad.SaveThemeFile(pT, sN)
-      end, nil, "Save", "Cancel"
+      language.GetPhrase("luapad.dialog.button.save"), function(sName)
+        luapad.SaveThemeFile(pT, sName) -- Validates the name itself
+      end,
+      language.GetPhrase("luapad.dialog.button.cancel")
     )
   end):SetImage(luapad.ToIcon("picture_save"))
   -- Invert theme custom colors
-  pMenu:AddOption("Invert", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.theme.invert"), function()
     local sB = pT:GetStreamInfo().Teme
     local bI, sI, sT = luapad.DecodeTheme(sB)
     local sD = luapad.EncodeTheme((not bI), sI, sT)
@@ -1880,7 +2077,7 @@ local function luapadAttachThemeMenu(pMenu, vTre)
     luapad.EqualizeThemeTab(pT, sD)
   end):SetImage(luapad.ToIcon("contrast"))
   -- Update theme global variable
-  pMenu:AddOption("Update", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.theme.update"), function()
     local sB = pT:GetStreamInfo().Teme
     local bI, sI, sT = luapad.DecodeTheme(sB)
     local sD = luapad.EncodeTheme(bI, sI, sT)
@@ -1888,35 +2085,35 @@ local function luapadAttachThemeMenu(pMenu, vTre)
     luapad.SetStatus("luapad.theme.global", "STAT_OK", sD)
   end):SetImage(luapad.ToIcon("paintbrush"))
   -- Attach default theme control options
-  local pIn, pOp = pMenu:AddSubMenu("Default")
+  local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.theme.default"))
   if(not IsValid(pIn)) then return end
   pOp:SetIcon(luapad.ToIcon("report_picture"))
-  pIn:AddOption("Light",
+  pIn:AddOption(language.GetPhrase("luapad.menu.theme.light"),
     function() local sD = "XX"
       pT:GetTextArea():SetThemeDefault(false, false)
       pT:GetStreamInfo().Teme = sD
       luapad.EqualizeThemeTab(pT, sD)
     end):SetImage(luapad.ToIcon("picture"))
-  pIn:AddOption("Dark",
+  pIn:AddOption(language.GetPhrase("luapad.menu.theme.dark"),
     function() local sD = "VX"
       pT:GetTextArea():SetThemeDefault(true, false)
       pT:GetStreamInfo().Teme = sD
       luapad.EqualizeThemeTab(pT, sD)
     end):SetImage(luapad.ToIcon("picture"))
-  pIn:AddOption("Light bold",
+  pIn:AddOption(language.GetPhrase("luapad.menu.theme.light_bold"),
     function() local sD = "XV"
       pT:GetTextArea():SetThemeDefault(false, true)
       pT:GetStreamInfo().Teme = sD
       luapad.EqualizeThemeTab(pT, sD)
     end):SetImage(luapad.ToIcon("photo"))
-  pIn:AddOption("Dark bold",
+  pIn:AddOption(language.GetPhrase("luapad.menu.theme.dark_bold"),
     function() local sD = "VV"
       pT:GetTextArea():SetThemeDefault(true, true)
       pT:GetStreamInfo().Teme = sD
       luapad.EqualizeThemeTab(pT, sD)
     end):SetImage(luapad.ToIcon("photo"))
   -- Update the theme via a skin
-  local pIn, pOp = pMenu:AddSubMenu("Skin")
+  local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.theme.skin"))
   if(not IsValid(pIn)) then return end
   pOp:SetIcon(luapad.ToIcon("picture_key"))
   local tS = derma.GetSkinTable()
@@ -1929,18 +2126,18 @@ local function luapadAttachThemeMenu(pMenu, vTre)
         luapad.EqualizeThemeTab(pT, sD)
       end):SetImage(luapad.ToIcon("palette"))
   end
-  -- Update the theme via a file luapad/theme/*.txt
-  local tF = file.Find(GLOB_CONFIG.THMDEF[1].."*.txt", "DATA")
+  local oB, sB, sF = luapad.GetThemeDir("*")
+  local tF = file.Find(sB..sF, "DATA")
   if(not tF) then return end -- No files were added
   if(#tF == 0) then return end -- An empty file table
-  local pIn, pOp = pMenu:AddSubMenu("File")
-  pOp:SetIcon(luapad.ToIcon("picture_go"))
+  local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.theme.file"))
   if(not IsValid(pIn)) then return end
+  pOp:SetIcon(luapad.ToIcon("picture_go"))
   for iF = 1, #tF do -- Loop and add al files to the menu
     local vF = tF[iF]:gsub("%..*$", "")
     if(luapad.IsHere(vF)) then
-      pIn:AddOption(vF,
-        function() --
+      pIn:AddOption(vF, -- Stripped extension
+        function() -- Populate the menu with files
           local sD = luapad.EncodeTheme(false, tT.F, vF)
           luapad.SetThemeFile(pT, vF)
           pT:GetStreamInfo().Teme = sD
@@ -1962,35 +2159,35 @@ local function luapadAttachCopyMenu(pMenu, vTre)
   if(not IsValid(pMenu)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  pMenu:AddOption("Name", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.name"), function()
     SetClipboardText(pT:GetStreamInfo().Name)
   end):SetImage(luapad.ToIcon("page_green"))
-  pMenu:AddOption("Label", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.label"), function()
     local tS = pT:GetStreamInfo()
     SetClipboardText(tS.Term or tS.Name)
   end):SetImage(luapad.ToIcon("tag_green"))
-  pMenu:AddOption("Path", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.path"), function()
     SetClipboardText(pT:GetStreamInfo().Path)
   end):SetImage(luapad.ToIcon("folder"))
-  pMenu:AddOption("Full", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.full"), function()
     local tS = pT:GetStreamInfo()
     SetClipboardText(tS.Path .. tS.Name)
   end):SetImage(luapad.ToIcon("folder_page"))
-  pMenu:AddOption("Theme", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.theme"), function()
     SetClipboardText(pT:GetStreamInfo().Teme)
   end):SetImage(luapad.ToIcon("palette"))
-  pMenu:AddOption("Date", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.date"), function()
     local sF = GLOB_CONFIG.TIMSFM.D
     SetClipboardText(luapad.GetTimeTabView(sF, pT))
   end):SetImage(luapad.ToIcon("calendar"))
-  pMenu:AddOption("Time", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.time"), function()
     local sF = GLOB_CONFIG.TIMSFM.T
     SetClipboardText(luapad.GetTimeTabView(sF, pT))
   end):SetImage(luapad.ToIcon("clock"))
-  pMenu:AddOption("Size", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.size"), function()
     SetClipboardText(luapad.GetSizeTabView(pT))
   end):SetImage(luapad.ToIcon("drive"))
-  pMenu:AddOption("Index", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.copy.index"), function()
     local pS = pT:GetPropertySheet()
     local iT = pS:GetTabIndex(pT)
     SetClipboardText(tostring(iT or "N/A"))
@@ -2009,21 +2206,21 @@ local function luapadAttachFileMenu(pMenu, vTre)
   if(not IsValid(pMenu)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  pMenu:AddOption("New" , function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.file.new"), function()
     local tS = pT:GetStreamInfo()
     luapad.NewTab(nil, tS.Path)
   end):SetImage(luapad.ToIcon("page_add"))
-  pMenu:AddOption("Open", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.file.open"), function()
     local tS = pT:GetStreamInfo()
     luapad.OpenScript(tS.Path)
   end):SetImage(luapad.ToIcon("folder_page"))
-  pMenu:AddOption("Save", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.file.save"), function()
     luapad.SaveScript(pT)
   end):SetImage(luapad.ToIcon("disk"))
-  pMenu:AddOption("Save As", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.file.saveas"), function()
     luapad.SaveAsScript(pT)
   end):SetImage(luapad.ToIcon("page_save"))
-  pMenu:AddOption("Delete", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.file.delete"), function()
     luapad.DeleteScript(pT)
   end):SetImage(luapad.ToIcon("page_delete"))
 end
@@ -2040,28 +2237,28 @@ local function luapadAttachRefreshMenu(pMenu, vTre)
   if(not IsValid(pMenu)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  pMenu:AddOption("This", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.this"), function()
     luapad.RefreshTabView(pT)
   end):SetImage(luapad.ToIcon("arrow_down"))
-  pMenu:AddOption("Active", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.active"), function()
     luapad.RefreshTabActive()
   end):SetImage(luapad.ToIcon("arrow_refresh"))
-  pMenu:AddOption("Right", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.right"), function()
     luapad.RefreshTabRight(pT)
   end):SetImage(luapad.ToIcon("arrow_right"))
-  pMenu:AddOption("Left", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.left"), function()
     luapad.RefreshTabLeft(pT)
   end):SetImage(luapad.ToIcon("arrow_left"))
-  pMenu:AddOption("Right (+)", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.right_inc"), function()
     luapad.RefreshTabRight(pT, true)
   end):SetImage(luapad.ToIcon("arrow_turn_right"))
-  pMenu:AddOption("Left (+)", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.left_inc"), function()
     luapad.RefreshTabLeft(pT, true)
   end):SetImage(luapad.ToIcon("arrow_turn_left"))
-  pMenu:AddOption("Others", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.others"), function()
     luapad.RefreshTabOther(pT)
   end):SetImage(luapad.ToIcon("arrow_out"))
-  pMenu:AddOption("All", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.all"), function()
     luapad.RefreshTabAll()
   end):SetImage(luapad.ToIcon("arrow_in"))
 end
@@ -2078,17 +2275,17 @@ local function luapadAttachExecuteMenu(pMenu, vTre)
   if(not IsValid(pMenu)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  pMenu:AddOption("Client", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.execute.client"), function()
     luapad.RunScriptClient(pT)
   end):SetImage(luapad.ToIcon("user_go"))
-  pMenu:AddOption("Server", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.execute.server"), function()
     luapad.RunScriptServer(pT)
   end):SetImage(luapad.ToIcon("server_go"))
-  pMenu:AddOption("Shared", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.execute.shared"), function()
     luapad.RunScriptClient(pT)
     luapad.RunScriptServer(pT, true)
   end):SetImage(luapad.ToIcon("computer_go"))
-  pMenu:AddOption("Broadcast", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.execute.broadcast"), function()
     luapad.RunScriptBroadcast(pT)
   end):SetImage(luapad.ToIcon("feed_go"))
 end
@@ -2104,28 +2301,28 @@ local function luapadAttachCloseMenu(pMenu, vTre)
   if(not IsValid(pMenu)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  pMenu:AddOption("This", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.this"), function()
     luapad.CloseTabView(pT)
   end):SetImage(luapad.ToIcon("arrow_down"))
-  pMenu:AddOption("Active", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.active"), function()
     luapad.CloseTabActive()
   end):SetImage(luapad.ToIcon("arrow_refresh"))
-  pMenu:AddOption("Right", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.right"), function()
     luapad.CloseTabRight(pT)
   end):SetImage(luapad.ToIcon("arrow_right"))
-  pMenu:AddOption("Left", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.left"), function()
     luapad.CloseTabLeft(pT)
   end):SetImage(luapad.ToIcon("arrow_left"))
-  pMenu:AddOption("Right (+)", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.right_inc"), function()
     luapad.CloseTabRight(pT, true)
   end):SetImage(luapad.ToIcon("arrow_turn_right"))
-  pMenu:AddOption("Left (+)", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.left_inc"), function()
     luapad.CloseTabLeft(pT, true)
   end):SetImage(luapad.ToIcon("arrow_turn_left"))
-  pMenu:AddOption("Others", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.others"), function()
     luapad.CloseTabOther(pT)
   end):SetImage(luapad.ToIcon("arrow_out"))
-  pMenu:AddOption("All", function()
+  pMenu:AddOption(language.GetPhrase("luapad.menu.tabs.all"), function()
     luapad.CloseTabAll()
   end):SetImage(luapad.ToIcon("arrow_in"))
 end
@@ -2421,7 +2618,8 @@ end
 function luapad.GetRownum(sCon)
   local tDem = GLOB_CONFIG.DELIMS -- General delimiter reference
   local sCon = tostring(sCon or "") -- The contents to be extracted
-  return select(2, sCon:gsub(tDem.R, tDem.L):gsub(tDem.L, ""))
+  local nRow = select(2, sCon:gsub(tDem.R, tDem.L):gsub(tDem.L, ""))
+  return (nRow + 1) -- Nine new lines are ten rows (two digits)
 end
 
 --[[
@@ -2441,11 +2639,9 @@ end
 ]]
 function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wrap, gwid, shpg)
   if(SERVER) then return end
-
+  local sCon, sIco = tostring(cont or ""), luapad.GetIcon(icon) -- The contents are not exported
   local sNam = (luapad.IsHere(name) and tostring(name or "") or GLOB_CONFIG.FMNAME:format(0))
-  local sCon = tostring(cont or "") -- The contents are not exported in the tab storage
   local sPth = (luapad.IsHere(path) and tostring(path or "") or table.concat(GLOB_CONFIG.DATADR))
-  local sIco = (luapad.IsHere(icon) and tostring(icon) or "page_white")
   local sTag = (luapad.IsHere(term) and tostring(term) or nil)
   local sTem = (luapad.IsHere(teme) and tostring(teme) or VAR_THM:GetString())
   local iFon = math.floor(tonumber(font) or VAR_FSZ:GetFloat())
@@ -2597,44 +2793,44 @@ function luapad.AddTab(name, cont, path, term, icon, teme, font, tabs, tabi, wra
     pMenu:SetPos(gui.MousePos())
 
     -- Action menu with its sub-menus
-    local pIn, pOp = pMenu:AddSubMenu("Action")
+    local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.action"))
     pOp:SetIcon(luapad.ToIcon("lightning"))
     -- Action > File operations
-    local sIn, sOp = pIn:AddSubMenu("File")
+    local sIn, sOp = pIn:AddSubMenu(language.GetPhrase("luapad.menu.file"))
     sOp:SetIcon(luapad.ToIcon("table"))
     luapadAttachFileMenu(sIn, self)
     -- Action > Refresh a tab
-    local sIn, sOp = pIn:AddSubMenu("Refresh")
+    local sIn, sOp = pIn:AddSubMenu(language.GetPhrase("luapad.menu.refresh"))
     sOp:SetIcon(luapad.ToIcon("table_refresh"))
     luapadAttachRefreshMenu(sIn, self)
     -- Action > Execute a script
-    local sIn, sOp = pIn:AddSubMenu("Execute")
+    local sIn, sOp = pIn:AddSubMenu(language.GetPhrase("luapad.menu.execute"))
     sOp:SetIcon(luapad.ToIcon("table_go"))
     luapadAttachExecuteMenu(sIn, self)
     -- Action > Close tabs
-    local sIn, sOp = pIn:AddSubMenu("Close")
+    local sIn, sOp = pIn:AddSubMenu(language.GetPhrase("luapad.menu.close"))
     sOp:SetIcon(luapad.ToIcon("table_delete"))
     luapadAttachCloseMenu(sIn, self)
 
     -- View menu with its sub-menus
-    local pIn, pOp = pMenu:AddSubMenu("View")
+    local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.view"))
     pOp:SetIcon(luapad.ToIcon("eye"))
     -- View > Change tab theme
-    local sIn, sOp = pIn:AddSubMenu("Theme")
+    local sIn, sOp = pIn:AddSubMenu(language.GetPhrase("luapad.menu.theme"))
     sOp:SetIcon(luapad.ToIcon("folder_palette"))
     luapadAttachThemeMenu(sIn, self)
     -- View > Change tab font
-    local sIn, sOp = pIn:AddSubMenu("Font")
+    local sIn, sOp = pIn:AddSubMenu(language.GetPhrase("luapad.menu.font"))
     sOp:SetIcon(luapad.ToIcon("style"))
     luapadAttachFontMenu(sIn, self)
 
     -- Settings changes per tab
-    local pIn, pOp = pMenu:AddSubMenu("Settings")
+    local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.settings"))
     pOp:SetIcon(luapad.ToIcon("cog"))
     luapadAttachSettingMenu(pIn, self)
 
     -- Copy tab internals
-    local pIn, pOp = pMenu:AddSubMenu("Copy")
+    local pIn, pOp = pMenu:AddSubMenu(language.GetPhrase("luapad.menu.copy"))
     pOp:SetIcon(luapad.ToIcon("table_multiple"))
     luapadAttachCopyMenu(pIn, self)
 
@@ -2670,7 +2866,7 @@ local function luapadSetCheckBox(pForm, vaRef, fAct)
   else
     pI:SetConVar(sN)
   end
-  pI:SetTooltip(vaRef:GetHelpText())
+  pI:SetTooltip(language.GetPhrase(sK..".tip"))
   if(isfunction(fAct)) then
     function pI:OnChange(vV) fAct(vV) end
   end
@@ -2696,7 +2892,8 @@ local function luapadSetTextEntry(pForm, vaRef, fAct)
   if(not IsValid(pL)) then pForm:Close(); return end
   pL:SetText(sT)
   pL:SetDark(true)
-  pL:SetTooltip(vaRef:GetHelpText())
+  local sH = language.GetPhrase(sK..".tip")
+  pL:SetTooltip(sH)
   -- Create text entry
   local pE = vgui.Create("DTextEntry", pI)
   if(not IsValid(pE)) then pForm:Close(); return end
@@ -2705,7 +2902,7 @@ local function luapadSetTextEntry(pForm, vaRef, fAct)
   else
     pE:SetConVar(vaRef:GetName())
   end
-  pE:SetTooltip(vaRef:GetHelpText())
+  pE:SetTooltip(sH)
   -- Adjust the text entry width
   pI.PerformLayout = function(self, nW, nH)
     pL:SetPos(0, 0)
@@ -2740,8 +2937,9 @@ local function luapadSetNumSlider(pForm, vaRef, nDec, fAct)
   else
     pS:SetConVar(vaRef:GetName())
   end
-  pS:SetTooltip(vaRef:GetHelpText())
-  pS.Label:SetTooltip(vaRef:GetHelpText())
+  local sH = language.GetPhrase(sK..".tip")
+  pS:SetTooltip(sH)
+  pS.Label:SetTooltip(sH)
   if(isfunction(fAct)) then
     function pS:OnValueChanged(vV) fAct(vV) end
   end; return pS
@@ -2758,6 +2956,7 @@ local function luapadSetButton(pForm, sKey, fAcL, fAcR)
   pB:Dock(TOP)
   pB:SetTall(30)
   pB:SetText(sT)
+  pB:SetTooltip(language.GetPhrase(sK..".tip"))
   if(isfunction(fAcL)) then
     function pB:DoClick() fAcL() end
   end
@@ -3169,57 +3368,40 @@ function luapad.SaveThemeFile(vTre, sN, bOvr)
   if(not IsValid(pT)) then return end
   local pA = pT:GetTextArea()
   if(not IsValid(pA)) then return end
-  local tD = GLOB_CONFIG.THMDEF
   local tV = GLOB_CONFIG.VALDFS
-  local sN = tostring(sN or tD[2])
+  local sN = tostring(sN or GLOB_CONFIG.THMDEF[2]) -- Bare name, no extension
   if(not luapad.IsHere(sN)) then
-    luapad.SetStatus("luapad.name.missing", "STAT_ER", sN)
-    return
-  end
+    luapad.SetStatus("luapad.theme.missing", "STAT_ER", sN); return end
   if(not luapad.IsPath(sN)) then
-    luapad.SetStatus("luapad.name.reserved", "STAT_ER", sN)
-    return
-  end
-  if(sN:match(tV[1])) then
-    luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
-    return
-  end
-  local oB, sB, sF = GLOB_CONFIG.DATADR[1]..tD[1], tD[1], sN..".txt"
-  -- If the theme directory is missing, create it
+    luapad.SetStatus("luapad.theme.reserved", "STAT_ER", sN); return end
+  if(sN:match(tV[1]) or sN:find(".", 1, true)) then
+    luapad.SetStatus("luapad.theme.invalid", "STAT_ER", sN); return end
+  local oB, sB, sF = luapad.GetThemeDir(sN)
   if(not file.IsDir(sB, "DATA")) then file.CreateDir(sB) end
-  -- If the file already exists prompt to replace while validating user input
   if(bOvr or not file.Exists(sB..sF, "DATA")) then
-    -- Open the file so the theme can be extracted
-    local fO = file.Open(sB..sF, "wb", "DATA")
-    if(not fO) then -- The file open attempt has failed
-      luapad.SetStatus("luapad.theme.open_fail", "STAT_WR", oB, sF)
-      return -- Exit the routine end report the status
-    end
-    local tK = pA:GetThemeKeys()
-    local tO = {1, 2, 3, 4, 5, 6}
-    local sEx = GLOB_CONFIG.DELIMS.I
-    local tH = pA:GetTable().Highlight
-    for iK = 1, #tK do -- Highlight keys
-      local sK = tK[iK] -- Process a key
-      if(tH[sK]) then tO[1] = sK -- Exists
-        local vC, bB = tH[sK][1], tH[sK][2]
-        tO[2], tO[3], tO[4], tO[5] = vC:Unpack()
-        tO[6] = (bB and "V" or "X") -- Bold
-        fO:Write(table.concat(tO, sEx)); fO:Write("\n")
+    -- Build everything first so an error cannot leave a truncated file
+    local tK, tL = pA:GetThemeKeys(), {}
+    local tH, sEx = pA:GetTable().Highlight, GLOB_CONFIG.DELIMS.I
+    for iK = 1, #tK do local sK = tK[iK]
+      local tE = tH[sK]
+      if(tE) then local nR, nG, nB, nA = tE[1]:Unpack()
+        tL[#tL + 1] = table.concat({sK, nR, nG, nB, nA, (tE[2] and "V" or "X")}, sEx)
       end
-    end; fO:Flush(); fO:Close()
-    luapad.SetStatus("luapad.theme.save_ok", "STAT_OK", oB, sF)
+    end
+    file.Write(sB..sF, table.concat(tL, "\n").."\n")
+    if(file.Exists(sB..sF, "DATA")) then
+      luapad.SetStatus("luapad.theme.save_ok", "STAT_OK", oB, sF)
+    else
+      luapad.SetStatus("luapad.theme.open_fail", "STAT_ER", oB, sF)
+    end
   else
     luapad.ShowConfirmDialog(
-      "The theme already exists. Keep the same name to replace or choose a different name.",
-      sN, -- Fill the textbox with the current name
-      function(sName)
-        -- Same name: replace confirmed
-        local sU = string.StripExtension(tostring(sName or ""))
-        -- Different name: validate it and ask again if it also exists
-        luapad.SaveThemeFile(pT, sU, (sU == sN))
-      end, nil, "Save", "Cancel"
-    )
+      language.GetPhrase("luapad.dialog.theme.exists"), sN,
+      language.GetPhrase("luapad.dialog.button.save"), function(sName)
+        local sU = tostring(sName or "") -- Passed as typed. Dots are rejected above
+        luapad.SaveThemeFile(pT, sU, (sU == sN)) -- Same name confirms overwrite
+      end,
+      language.GetPhrase("luapad.dialog.button.cancel"))
   end
 end
 
@@ -3234,24 +3416,19 @@ function luapad.SetThemeFile(vTre, sN)
   if(not IsValid(pS)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
-  local tD = GLOB_CONFIG.THMDEF
   local tV = GLOB_CONFIG.VALDFS
-  local sN = tostring(sN or tD[2])
+  local sN = tostring(sN or GLOB_CONFIG.THMDEF[2])
   if(not luapad.IsHere(sN)) then
-    luapad.SetStatus("luapad.name.missing", "STAT_ER", sN)
-    return
-  end
-  if(sN:match(tV[1])) then
-    luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
-    return
-  end
-  local oB, sB, sF = GLOB_CONFIG.DATADR[1]..tD[1], tD[1], sN..".txt"
-  if(not file.IsDir(sB, "DATA")) then file.CreateDir(sB) end
-  -- Open the file so the theme can be extracted
-  local sR = file.Read(sB..sF, "DATA")
+    luapad.SetStatus("luapad.theme.missing", "STAT_ER", sN); return end
+  if(not luapad.IsPath(sN)) then
+    luapad.SetStatus("luapad.theme.reserved", "STAT_ER", sN); return end
+  if(sN:match(tV[1]) or sN:find(".", 1, true)) then
+    luapad.SetStatus("luapad.theme.invalid", "STAT_ER", sN); return end
+  local oB, sB, sF = luapad.GetThemeDir(sN)
+  local sR = file.Read(sB..sF, "DATA") -- Reading never creates folders
   if(not sR) then
     luapad.SetStatus("luapad.theme.file_miss", "STAT_WR", oB, sF)
-    return -- Exit the routine end report the status
+    return
   end
   local pA = pT:GetTextArea()
   if(not IsValid(pA)) then return end
@@ -3260,7 +3437,7 @@ function luapad.SetThemeFile(vTre, sN)
   local tW = sRw:Explode(sR, true)
   local tH = pA:GetTable().Highlight
   for iD = 1, #tW do -- Every line contains token and color
-    local tT = sEx:Explode(tW[iD]) -- Empty lines
+    local tT = sEx:Explode(tW[iD])
     for iT = 1, 6 do tT[iT] = tostring(tT[iT] or ""):Trim() end
     local sT = tT[1] -- Color token to search for
     if(tH[sT]) then -- Color token is present so update
@@ -3335,14 +3512,17 @@ function luapad.IsOpen(name, path)
 
   for iD = 1, nI do
     local tP = tI[iD]
-    local tS = tP.Tab:GetStreamInfo()
-    local sF = tS.Path .. tS.Name
-    local sN, sT = tS.Name, tS.Term
-    if(sPth ~= "") then
-      if(sF == sNam) then return true end
-    else
-      if(sN == sNam) then return true end
-      if(sT == sNam) then return true end
+    local pT = tP.Tab
+    if(IsValid(pT)) then
+      local tS = pT:GetStreamInfo()
+      local sF = tS.Path .. tS.Name
+      local sN, sT = tS.Name, tS.Term
+      if(sPth ~= "") then
+        if(sF == sNam) then return true end
+      else
+        if(sN == sNam) then return true end
+        if(sT == sNam) then return true end
+      end
     end
   end; return false
 end
@@ -3365,15 +3545,14 @@ function luapad.NewTab(cont, path)
     local pA = pS:GetActiveTab()
     local nF = VAR_MXF:GetInt()
     local sF = GLOB_CONFIG.FMNAME
-    local sO = sB .. sF
     local tI, iF = pS:GetItems(), nil
     local sCon = tostring(cont or "")
 
     file.CreateDir(sB)
 
     for iD = 1, nF do
-      local sT, sN = sO:format(iD), sF:format(iD)
-      if (not file.Exists(sT, "DATA") and not luapad.IsOpen(sN)) then
+      local sN = sF:format(iD)
+      if(not file.Exists(sB..sN, "DATA") and not luapad.IsOpen(sN)) then
         iF = iD
         break
       end
@@ -3449,7 +3628,7 @@ function luapad.OpenTree()
   pClose:Dock(LEFT)
   pClose:SetWide(16)
   pClose:SetText("X")
-  pClose:SetTooltip("Close")
+  pClose:SetTooltip(language.GetPhrase("luapad.panel.close"))
   function pClose:DoClick()
     local pB = luapad.BrowserArea
     if(IsValid(pB)) then pB:Remove() end
@@ -3461,7 +3640,7 @@ function luapad.OpenTree()
   if(not IsValid(pTree)) then return end
   pTree:Clear()
   pTree:Dock(FILL)
-  pTree:SetTooltip("File selection browser")
+  pTree:SetTooltip(language.GetPhrase("luapad.browse.tree"))
   luapad.BrowserArea:InvalidateChildren(true)
   -- Populate an origin relative to the game folder
   function pTree:PopulateOrigin(sD)
@@ -3475,7 +3654,7 @@ function luapad.OpenTree()
     end
     local tK = table.GetKeys(ENABLE_EXTENS)
     local sE = "*."..table.concat(tK, " *.")
-    self:SetTooltip("Folder structure: " .. oB)
+    self:SetTooltip(language.GetPhrase("luapad.browse.structure"):format(oB))
     self:SetPath(bB and "DATA" or "GAME")
     self:SetBaseFolder((bB and sB or oB):sub(1, -2))
     self:SetFileTypes(sE)
@@ -3553,7 +3732,7 @@ function luapad.OpenSearch(sCon)
   pClose:Dock(BOTTOM)
   pClose:SetTall(nC)
   pClose:SetText("X")
-  pClose:SetTooltip("Close")
+  pClose:SetTooltip(language.GetPhrase("luapad.panel.close"))
   function pClose:DoClick()
     local pB = luapad.SearchArea
     if(IsValid(pB)) then pB:Remove() end
@@ -3587,7 +3766,7 @@ function luapad.OpenSearch(sCon)
   pPlain:SetPos(xK, yK)
   pPlain:SetSize(nK, nK)
   pPlain:SetValue(false)
-  pPlain:SetTooltip("Plain search (no patterns) when checked")
+  pPlain:SetTooltip(language.GetPhrase("luapad.search.plain"))
 
   -- Button to search forward
   local pNext = vgui.Create("DButton", luapad.SearchArea)
@@ -3613,7 +3792,7 @@ function luapad.OpenSearch(sCon)
     local tS = pT:CopyPosition(tT.Start)
     local tC = pT:CopyPosition(tT.Caret)
     local tR, cR, cP = tT.Rows, tC[1], tC[2]
-    local mR, mS, mE -- Match row, start and end. Stays nil when nothing is found
+    local mR, mS, mE, sE -- Match row, start and end. Stays nil when nothing is found
 
     if(bRev) then
       local sR, sP = tS[1], tS[2]
@@ -3626,9 +3805,10 @@ function luapad.OpenSearch(sCon)
         local nLim = (iR == cR) and cP or (nL + 1)
         local lS, lE, iI = nil, nil, 1
         while(iI <= nL) do -- Walk all the matches in the row and remember the last valid one
-          local iS, iE = string.find(sL, sC, iI, bP)
+          local bS, iS, iE = pcall(string.find, sL, sC, iI, bP)
+          if(not bS) then sE = tostring(iS or ""); break end
           if(not iS or iS >= nLim) then break end
-          if(iE < nLim) then lS, lE = iS, iE end
+          if(iE >= iS and iE < nLim) then lS, lE = iS, iE end -- Skip empty matches
           iI = iS + 1 -- Advance by one so overlapping matches are not skipped
         end
         if(lS and lE) then
@@ -3638,15 +3818,22 @@ function luapad.OpenSearch(sCon)
       end
     else
       for iR = cR, pT:GetRownum() do
-        local iS, iE = string.find(tR[iR], sC, cP, bP)
-        if(iS and iE) then
-          mR, mS, mE = iR, iS, iE
-          break -- Drop the loop
-        end; cP = 1 -- Start at the beginning on the next row
+        local sL, iI = tR[iR], cP
+        while(iI <= #sL + 1) do -- Walk the row until a non-empty match
+          local bS, iS, iE = pcall(string.find, sL, sC, iI, bP)
+          if(not bS) then sE = tostring(iS or ""); break end
+          if(not iS) then break end -- Nothing more on this row
+          if(iE >= iS) then mR, mS, mE = iR, iS, iE; break end
+          iI = iS + 1 -- Empty match: step past it and keep looking
+        end
+        if(mR or sE) then break end -- Found or pattern error
+        cP = 1 -- Start at the beginning on the next row
       end
     end
 
-    if(mR) then -- The thing is found so move the caret to mark it
+    if(sE) then
+      luapad.SetStatus("luapad.search.error", "STAT_ER", sE)
+    elseif(mR) then -- The thing is found so move the caret to mark it
       tS[1], tC[1], tS[2], tC[2] = mR, mR, mS, (mE + 1); pT:SetCaret(tC, tS)
       luapad.SetStatus("luapad.search.found", "STAT_OK", sC, mR, mS, mE)
     elseif(bRev) then -- Nothing found backwards, so go to the end of the text
@@ -3745,7 +3932,7 @@ function luapad.OpenBrowseMenu()
   local uI = "computer"
   for iD = 1, #tK do
     local sD = tK[iD]
-    local sU = sD:gsub("^%l", string.upper)
+    local sU = language.GetPhrase("luapad.browse.origin."..sD)
     local sI = (ENABLE_FOLDER[sD].Icon or uI)
     pMenu:AddOption(sU, function()
       local bB, sB, oB = luapad.GetPath(sD.."/")
@@ -3796,7 +3983,7 @@ function luapad.SaveScript(vTre)
       luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
       return
     end
-    if (table.HasValue(RESTRICTED_FILES, oB .. sN)) then
+    if(canRestrict(oB .. sN)) then
       luapad.SetStatus("luapad.save.restricted", "STAT_ER", oB, sN)
       return
     end
@@ -3833,10 +4020,10 @@ function luapad.SaveAsScript(vTre)
   local tS = pT:GetStreamInfo()
 
   luapad.ShowConfirmDialog(
-    "You are about to save a file, please enter the desired filename.",
+    language.GetPhrase("luapad.dialog.file.saveas"),
     tS.Path .. tS.Name,
     -- The dialog function which handles the input
-    function(sName)
+    language.GetPhrase("luapad.dialog.button.save"), function(sName)
       -- Configure parameters
       local tV = GLOB_CONFIG.VALDFS
       local sD = string.GetPathFromFilename(sName)
@@ -3861,7 +4048,7 @@ function luapad.SaveAsScript(vTre)
           luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
           return
         end
-        if (table.HasValue(RESTRICTED_FILES, oB .. sN)) then
+        if(canRestrict(oB .. sN)) then
           luapad.SetStatus("luapad.save.restricted", "STAT_ER", oB, sN)
           return
         end
@@ -3873,9 +4060,17 @@ function luapad.SaveAsScript(vTre)
         -- Check if the file exists
         if file.Exists(sF, "DATA") then
           luapad.SetStatus("luapad.save.ok", "STAT_OK", oB, sN)
-          tS.Path, tS.Name = oB, sN -- Update path and name
+          -- Save As gives the tab a new identity
+          tS.Path, tS.Name, tS.Term = oB, sN, nil
+          -- Icon handling according to extension
+          local sE = string.GetExtensionFromFilename(sN)
+          local tE = (luapad.IsHere(sE) and ENABLE_EXTENS[sE:lower()] or nil)
+          tS.Icon = luapad.GetIcon(tE and tE.Icon or nil)
+          -- Drop the old label, refresh the icon
           pT:SetText(sN)
+          pT:SetImage(luapad.ToIcon(tS.Icon))
           pT:SetTooltip(oB..sN)
+          pT:InvalidateLayout()
           pS:SetActiveTab(pT)
         else
           luapad.SetStatus("luapad.save.fail", "STAT_ER", oB, sN)
@@ -3883,7 +4078,8 @@ function luapad.SaveAsScript(vTre)
       else
         luapad.SetStatus("luapad.save.readonly", "STAT_WR", oB, sN)
       end
-    end, nil, "Save", "Cancel"
+    end,
+    language.GetPhrase("luapad.dialog.button.cancel")
   )
 end
 
@@ -3921,7 +4117,7 @@ function luapad.SaveAll()
           luapad.SetStatus("luapad.name.invalid", "STAT_ER", sN)
           return -- First unsuccessful file
         end
-        if (table.HasValue(RESTRICTED_FILES, oB .. sN)) then
+        if(canRestrict(oB .. sN)) then
           luapad.SetStatus("luapad.save.restricted", "STAT_ER", oB, sN)
           return -- First unsuccessful file
         end
@@ -3961,8 +4157,8 @@ function luapad.DeleteScript(vTre)
   local tS = pT:GetStreamInfo()
 
   luapad.ShowConfirmDialog(
-    "Confirm deletion of the file: ".. tS.Path .. tS.Name, nil,
-    function()
+    language.GetPhrase("luapad.dialog.file.delete"):format(tS.Path, tS.Name), nil,
+    language.GetPhrase("luapad.dialog.button.delete"), function()
       local sD, sN = tS.Path, tS.Name
       local bB, sB, oB = luapad.GetPath(sD)
 
@@ -3979,7 +4175,7 @@ function luapad.DeleteScript(vTre)
           luapad.SetStatus("luapad.delete.missing", "STAT_WR", oB, sN)
           return
         else
-          if (table.HasValue(RESTRICTED_FILES, oB .. sN)) then
+          if(canRestrict(oB .. sN)) then
             luapad.SetStatus("luapad.delete.restricted", "STAT_ER", oB, sN)
             return
           end
@@ -3995,7 +4191,8 @@ function luapad.DeleteScript(vTre)
       else
         luapad.SetStatus("luapad.delete.readonly", "STAT_WR", oB, sN)
       end
-    end, nil, "Delete", "Cancel"
+    end,
+    language.GetPhrase("luapad.dialog.button.cancel")
   )
 end
 
