@@ -146,7 +146,7 @@ local TOKEN_CLASSIFY = {
 -- Create fonts
 local FONT_SIZE = {
   ID = 2, -- Default font index
-  Base = "Hack", -- Base
+  Base = "JetBrains Mono NL", -- Base
   Form = "%s%s%d", -- Name pattern
   Name = "LuapadCode", -- Base name
   Size = {12, 16, 20, 24, 28, 32}
