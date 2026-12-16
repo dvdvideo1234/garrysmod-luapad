@@ -119,5 +119,5 @@ If you like what I do and want to support me: [paypal.me/DeyanVasilev](https://p
 [ref-screenshot]: https://raw.githubusercontent.com/dvdvideo1234/garrysmod-luapad/refs/heads/optimize/data/luapad/tools/pictures/screenshot.jpg
 [ref-context]: https://raw.githubusercontent.com/dvdvideo1234/garrysmod-luapad/refs/heads/optimize/data/luapad/tools/pictures/menu.gif
 [ref-zip-rel]: https://github.com/dvdvideo1234/garrysmod-luapad/archive/optimize.zip
-[ref-font-web]: https://www.jetbrains.com/
+[ref-font-web]: https://www.jetbrains.com/lp/mono/#intro
 [ref-icon-link]: https://heyter.github.io/js-famfamfam-search/
