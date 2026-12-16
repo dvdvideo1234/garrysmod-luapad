@@ -565,7 +565,6 @@ function luapad.SetConsole(sFmt, sKey, ...)
   local sMsg = bFor and sFmt:format(getString(...)) or sFmt
   cTmc.r, cTmc.g = cDrw.r, cDrw.g
   cTmc.b, cTmc.a = cDrw.b, cDrw.a
-
   MsgC(cTmc, sDes..sMsg.."\n")
 end
 
@@ -580,34 +579,106 @@ function luapad.SetStatus(sFmt, sKey, ...)
   if(CLIENT) then
     if(not sKey) then return end
     local cDrw = COLOR_STATUS[sKey]
-    if(not cDrw) then return end -- Phrase key or plain text
+    if(not cDrw) then return end -- Unknown status key
     local pB = luapad.Statusbar
-    local cTmc = COLOR_STATUS["#TEMCO#"]
-    local bFor = (select("#", ...) > 0)
-    local sFmt = language.GetPhrase(tostring(sFmt or ""))
-    local sMsg = bFor and sFmt:format(getString(...)) or sFmt
+    local sTxt = language.GetPhrase(tostring(sFmt or "")) -- Phrase key or plain text
     -- Proceed with drawing in case the panel is visible
     if(luapadIsVisible(pB)) then
+      local bFor = (select("#", ...) > 0)
       local tD = GLOB_CONFIG.DELIMS
       local tP = GLOB_CONFIG.PRESND
       local tE = tD.S:Explode(sKey)
       local tS = (tP[tE[2]] or tP["OK"])
       local nT, nS, nC = VAR_STM:GetFloat(), #tS, 0.01
-      local sI = GLOB_CONFIG.ADDONN[2]..".Statusbar.Fade"
       local nF = math.max(((nT > 0) and ((255 * nC) / nT) or 0), 0)
       if(nF == 0) then return end -- Status message disabled
-      -- Use the temporary color. Internal is just reference assign
-      -- Shared color object is intentional as the label is removed
-      -- When the label is removed all internals are garbage collected
-      cTmc.r, cTmc.g = cDrw.r, cDrw.g
-      cTmc.b, cTmc.a = cDrw.b, cDrw.a
-      -- Remove the timer in case it is present
-      timer.Remove(sI); pB:Clear()
+      -- Drop the old label. It removes its own timer and menu via OnRemove
+      pB:Clear()
+      -- Unique timer name so stale callbacks never touch the new label
+      luapad.StatusID = (luapad.StatusID or 0) + 1
+      local sI = GLOB_CONFIG.ADDONN[2]..".Statusbar.Fade."..luapad.StatusID
       -- Create a label item to hold the message
       local pLab = vgui.Create("DLabel", pB)
-      pLab:SetText(sMsg)
-      pLab:SetTextColor(cTmc) -- Reference assignment
-      pLab:SizeToContents()
+      pLab:SetText(bFor and sTxt:format(getString(...)) or sTxt)
+      pLab:SetTextColor(Color(cDrw.r, cDrw.g, cDrw.b, cDrw.a)) -- Own copy
+      pLab:SizeToContents() -- Stretch to fit the contents
+      pLab:SetMouseInputEnabled(true) -- DLabel ignores the mouse by default
+      pLab:SetCursor("hand") -- Show that the label is clickable
+      pLab:SetTooltip(language.GetPhrase("luapad.status.info"))
+      function pLab:RestoreAlpha()
+        local cBar = self:GetTextColor()
+        if(not cBar) then return end
+        cBar.a = cDrw.a; self:SetTextColor(cBar)
+      end
+      function pLab:TimePause()
+        if(timer.Exists(sI)) then timer.Pause(sI) end
+      end
+      function pLab:TimeResume()
+        if(timer.Exists(sI)) then timer.UnPause(sI) end
+      end
+      function pLab:TimeRemove()
+        if(timer.Exists(sI)) then timer.Remove(sI) end
+      end
+      -- Single place that decides whether the fade runs
+      function pLab:UpdateTimer()
+        if(self.bPin or self.bMenu or self.bHover) then
+          self:TimePause()
+        else
+          self:TimeResume()
+        end
+      end
+      function pLab:SetPinned(bPin)
+        self.bPin = bPin
+        if(bPin) then self:RestoreAlpha() end
+        self:UpdateTimer()
+      end
+      function pLab:GetPinName()
+        local sK = "luapad.status.pin_%s"
+        local sV = (self.bPin and "off" or "on")
+        return language.GetPhrase(sK:format(sV))
+      end
+      -- Left click: pin / unpin
+      function pLab:DoClick()
+        self:SetPinned(not self.bPin)
+      end
+      -- Right click: context menu
+      function pLab:DoRightClick()
+        self.bMenu = true; self:UpdateTimer()
+        local pMenu = DermaMenu()
+        self.pMenu = pMenu -- Owned menu, closed when the label goes away
+        pMenu:AddOption(language.GetPhrase("luapad.status.copy"), function()
+          if(IsValid(self)) then SetClipboardText(self:GetText()) end
+        end):SetIcon(luapad.ToIcon("page_copy"))
+        pMenu:AddOption(language.GetPhrase("luapad.status.console"), function()
+          if(IsValid(self)) then luapad.SetConsole(self:GetText(), sKey) end
+        end):SetIcon(luapad.ToIcon("application_xp_terminal"))
+        pMenu:AddSpacer()
+        pMenu:AddOption(self:GetPinName(), function()
+          if(IsValid(self)) then self:SetPinned(not self.bPin) end
+        end):SetIcon(luapad.ToIcon("pin"))
+        pMenu:AddOption(language.GetPhrase("luapad.status.clear"), function()
+          if(IsValid(self)) then self:Remove() end -- OnRemove kills the timer
+        end):SetIcon(luapad.ToIcon("cross"))
+        -- Menu closed: drop the menu reason and let UpdateTimer decide
+        pMenu.OnRemove = function()
+          if(not IsValid(self)) then return end
+          self.bMenu = false; self:UpdateTimer()
+        end
+        pMenu:Open()
+      end
+      -- Hover: pause the fade while the cursor is on the label
+      function pLab:OnCursorEntered()
+        self.bHover = true
+        self:RestoreAlpha(); self:UpdateTimer()
+      end
+      function pLab:OnCursorExited()
+        self.bHover = false; self:UpdateTimer()
+      end
+      -- The label owns its timer and menu and cleans them up however it gets removed
+      function pLab:OnRemove()
+        self:TimeRemove()
+        if(IsValid(self.pMenu)) then self.pMenu:Remove() end
+      end
       -- Fire the timer up so the color can fade
       timer.Create(sI, nC, 0,
         function() -- Remove timer when label is invalid
@@ -616,18 +687,17 @@ function luapad.SetStatus(sFmt, sKey, ...)
           cBar.a = math.Clamp(cBar.a - nF, 0, 255)
           pLab:SetTextColor(cBar)
           -- Increase robustness of float arithmetic
-          if (cBar.a <= 0) then timer.Remove(sI)
-            if(IsValid(pLab)) then pLab:Remove() end
+          if(cBar.a <= 0) then
+            timer.Remove(sI) -- Stop now, panel removal is deferred
+            pLab:Remove()
           end
         end)
-      -- Add out new label
-      pB:Add(pLab)
       -- https://wiki.facepunch.com/gmod/HL2_Sound_List
       if(nS > 0) then -- Play a custom random sound
         surface.PlaySound(tS[math.random(1, nS)])
       end
     else -- Application panel is not present use console
-      luapad.SetConsole(sFmt, sKey, ...)
+      luapad.SetConsole(sTxt, sKey, ...) -- Translated, SetConsole does not translate
     end
   else -- Server sends the key and the arguments. The client translates
     local oUsr = select(1, ...)
@@ -1350,7 +1420,7 @@ function luapad.Toggle()
   luapad.Frame:SetTitle(GLOB_CONFIG.ADDONN[1])
   luapad.Frame:SetVisible(true)
   luapad.Frame:ShowCloseButton(true)
-  luapad.Frame:SetIcon(luapad.ToIcon("application_osx_terminal"))
+  luapad.Frame:SetIcon(luapad.ToIcon("application_xp_terminal"))
   function luapad.Frame:CloseSettings()
     -- Remove the open settings for user
     if(IsValid(luapad.UserSetting)) then
