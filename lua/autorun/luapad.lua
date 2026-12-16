@@ -592,11 +592,9 @@ function luapad.SetStatus(sFmt, sKey, ...)
       local nT, nS, nC = VAR_STM:GetFloat(), #tS, 0.01
       local nF = math.max(((nT > 0) and ((255 * nC) / nT) or 0), 0)
       if(nF == 0) then return end -- Status message disabled
+      local sI = GLOB_CONFIG.ADDONN[2]..".Statusbar.Fade"
       -- Drop the old label. It removes its own timer and menu via OnRemove
-      pB:Clear()
-      -- Unique timer name so stale callbacks never touch the new label
-      luapad.StatusID = (luapad.StatusID or 0) + 1
-      local sI = GLOB_CONFIG.ADDONN[2]..".Statusbar.Fade."..luapad.StatusID
+      pB:Clear(); if(timer.Exists(sI)) then timer.Remove(sI) end
       -- Create a label item to hold the message
       local pLab = vgui.Create("DLabel", pB)
       pLab:SetText(bFor and sTxt:format(getString(...)) or sTxt)
@@ -621,11 +619,8 @@ function luapad.SetStatus(sFmt, sKey, ...)
       end
       -- Single place that decides whether the fade runs
       function pLab:UpdateTimer()
-        if(self.bPin or self.bMenu or self.bHover) then
-          self:TimePause()
-        else
-          self:TimeResume()
-        end
+        local bP = (self.bPin or self.bMenu or self.bHover)
+        if(bP) then self:TimePause() else self:TimeResume() end
       end
       function pLab:SetPinned(bPin)
         self.bPin = bPin
@@ -639,12 +634,15 @@ function luapad.SetStatus(sFmt, sKey, ...)
       end
       -- Left click: pin / unpin
       function pLab:DoClick()
+        if(not IsValid(self)) then return end
         self:SetPinned(not self.bPin)
       end
       -- Right click: context menu
       function pLab:DoRightClick()
+        if(not IsValid(self)) then return end
         self.bMenu = true; self:UpdateTimer()
         local pMenu = DermaMenu()
+        if(not IsValid(pMenu)) then self:Remove(); return end
         self.pMenu = pMenu -- Owned menu, closed when the label goes away
         pMenu:AddOption(language.GetPhrase("luapad.status.copy"), function()
           if(IsValid(self)) then SetClipboardText(self:GetText()) end
@@ -661,7 +659,6 @@ function luapad.SetStatus(sFmt, sKey, ...)
         end):SetIcon(luapad.ToIcon("cross"))
         -- Menu closed: drop the menu reason and let UpdateTimer decide
         pMenu.OnRemove = function()
-          if(not IsValid(self)) then return end
           self.bMenu = false; self:UpdateTimer()
         end
         pMenu:Open()
