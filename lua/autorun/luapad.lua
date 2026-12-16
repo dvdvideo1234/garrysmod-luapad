@@ -684,7 +684,7 @@ local function luapadSetSyntaxGlobals(bForce)
   -- In-memory buffer with the same Write method as a file handle
   local fS = {Write = function(self, row) table.insert(self, tostring(row or "")) end}
 
-  local bS, sE = pcall(function()
+  local bS, sE = xpcall(function()
     -- Allocate placeholders for registry elements
     local tMeta, tEnum, tPass = {}, {}, {}
     local tX = FMSYNTAX_HILIGHT.X -- Terminate recurs early
@@ -812,7 +812,7 @@ local function luapadSetSyntaxGlobals(bForce)
     local sT = "luapad.SetConsole(%s, %s, %s)\n"
     fS:Write("-- Write a console message for the imported syntax\n")
     fS:Write(sT:format(sF, sC, sP))
-  end)
+  end, debug.traceback)
 
   if(not bS) then -- The old file on disk is untouched
     luapad.SetConsole("Syntax generation failed: %s", "STAT_ER", sE)
@@ -850,7 +850,7 @@ local function luapadLoadSyntax(sR)
     luapad.SetConsole("Syntax compile error: %s", "STAT_ER", fC); return false end
   luapad._sG = luapad._sG or {} -- Get a reference to the current highlight
   setfenv(fC, {luapad = {_sG = luapad._sG, SetConsole = luapad.SetConsole}})
-  local bS, sE = pcall(fC); if(not bS) then -- Run the custom highlight code
+  local bS, sE = xpcall(fC, debug.traceback); if(not bS) then -- Run the custom highlight code
     luapad.SetConsole("Syntax runtime error: %s", "STAT_ER", sE); return false
   end; return true
 end
@@ -865,7 +865,7 @@ local function luapadSyntaxInit(pPly, sCmd, tArg)
   -- Drop stale tokens. Keep the table reference the editor may hold
   if(luapad._sG) then table.Empty(luapad._sG) end
   luapadSetSyntaxGlobals(bForce) -- Client tokens, generated after everything has loaded
-  if(luapadLoadSyntax("cl")) then -- Try to lod the client generated tokens
+  if(luapadLoadSyntax("cl")) then -- Try to load the client generated tokens
     luapadLoadSyntax("sv") -- Present only in SP or on a listen server host
   else -- Client tokens environment file is missing. Load the addon fallback
     include(GLOB_CONFIG.DATADR[2].."syntax_globals.lua") -- Shipped tokens fallback
@@ -1565,25 +1565,25 @@ function luapad.AddToolbarItem(vTip, sIco, actL, actR, actM, actD)
   -- Do not pass the button reference here unless the button must be changed
   if(actL) then
     function pBut:DoClick()
-      local bS, sE = pcall(actL); if(not bS) then
+      local bS, sE = xpcall(actL, debug.traceback); if(not bS) then
         luapad.SetStatus("luapad.toolbar.lclick_err", "STAT_ER", pBut:GetTooltip(), sE) end
     end
   end
   if(actR) then
     function pBut:DoRightClick()
-      local bS, sE = pcall(actR); if(not bS) then
+      local bS, sE = xpcall(actR, debug.traceback); if(not bS) then
         luapad.SetStatus("luapad.toolbar.rclick_err", "STAT_ER", pBut:GetTooltip(), sE) end
     end
   end
   if(actM) then
     function pBut:DoMiddleClick()
-      local bS, sE = pcall(actM); if(not bS) then
+      local bS, sE = xpcall(actM, debug.traceback); if(not bS) then
         luapad.SetStatus("luapad.toolbar.mclick_err", "STAT_ER", pBut:GetTooltip(), sE) end
     end
   end
   if(actD) then
     function pBut:DoDoubleClick()
-      local bS, sE = pcall(actD); if(not bS) then
+      local bS, sE = xpcall(actD, debug.traceback); if(not bS) then
         luapad.SetStatus("luapad.toolbar.dclick_err", "STAT_ER", pBut:GetTooltip(), sE) end
     end
   end
