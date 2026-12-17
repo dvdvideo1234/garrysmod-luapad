@@ -1931,29 +1931,44 @@ end
  * sI   > Icon name from `icon16/` without extension
  *        Empty restores the icon associated with the file extension
  * sD   > Forced default icon when provided
+ * bC   > Force clear the icon instead of defaulting it
 ]]
-function luapad.SetTabIcon(vTre, sI, sD)
+function luapad.SetTabIcon(vTre, sI, sD, bC)
   if(SERVER) then return end
   local pS = luapad.PropertySheet
   if(not IsValid(pS)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
   local tS = pT:GetStreamInfo()
-  local sI = tostring(sI or ""):Trim():lower()
-  if(not luapad.IsHere(sI)) then -- Back to the file extension icon
-    local sE = string.GetExtensionFromFilename(tS.Name)
-    local tE = (luapad.IsHere(sE) and ENABLE_EXTENS[sE:lower()] or nil)
-    tS.Icon = luapad.GetIcon(tE and tE.Icon or nil, sD)
-    luapad.SetStatus("luapad.tabs.icon_clear", "STAT_OK", tS.Name, tS.Icon)
-  else -- The icon must be an existing file name
-    local sV, bV = luapad.GetIcon(sI, sD)
-    if(not bV) then
-      luapad.SetStatus("luapad.tabs.icon_miss", "STAT_ER", sI); return
-    end
-    tS.Icon = sV
-    luapad.SetStatus("luapad.tabs.icon_set", "STAT_OK", tS.Name, sV)
+  if(not tS) then return end
+  sI = tostring(sI or ""):Trim():lower()
+  if(bC) then -- Remove the icon completely
+    if(IsValid(pT.Image)) then
+      pT.Image:Remove() -- Remove the panel
+      pT.Image = nil -- Assign and empty value
+    end -- Make sure to clear the image panel
+    tS.Icon = "" -- Clear the stream info as well
+    luapad.SetStatus("luapad.tabs.icon_clear", "STAT_OK", tS.Name)
+  else -- The icon has to be changed
+    local sN, sK -- Icon name to look up and status key to report
+    if(luapad.IsHere(sI)) then -- The icon must be an existing file name
+      sN, sK = sI, "luapad.tabs.icon_apply"
+    else -- Back to the file extension icon
+      local sE = string.GetExtensionFromFilename(tS.Name)
+      local tE = luapad.IsHere(sE) and ENABLE_EXTENS[sE:lower()]
+      sN, sK = (tE and tE.Icon), "luapad.tabs.icon_reset"
+    end -- The icon selection method has been applied
+    local sV, bV = luapad.GetIcon(sN, sD); if(not bV) then
+      luapad.SetStatus("luapad.tabs.icon_miss", "STAT_ER", tostring(sN or sD)); return
+    end -- Store the current icon in the stream
+    tS.Icon = sV -- Make sure to update stream info
+    if(not IsValid(pT.Image)) then
+      pT.Image = vgui.Create("DImage", pT)
+    end -- Apply the icon on the tab
+    pT.Image:SetImage(luapad.ToIcon(sV))
+    pT.Image:SizeToContents()
+    luapad.SetStatus(sK, "STAT_OK", tS.Name, sV)
   end
-  pT:SetImage(luapad.ToIcon(tS.Icon))
   pT:InvalidateLayout()
   pS:InvalidateLayout()
 end
@@ -2022,6 +2037,9 @@ local function luapadAttachSettingMenu(pMenu, vTre)
       end,
       language.GetPhrase("luapad.dialog.button.reset"), function()
         luapad.SetTabIcon(pT, "") -- Drop the custom icon
+      end,
+      language.GetPhrase("luapad.dialog.button.clear"), function()
+        luapad.SetTabIcon(pT, "", nil, true) -- Drop the custom icon
       end,
       language.GetPhrase("luapad.dialog.button.cancel"))
   end)
