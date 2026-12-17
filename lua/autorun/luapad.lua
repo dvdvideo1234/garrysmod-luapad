@@ -412,10 +412,11 @@ function luapad.GetInvertColor(vC, bP)
 end
 
 -- Client only. Draws an already formatted colored line in the chat
-local function luapadSetChatDraw(sKey, sMsg)
-  local cBas = COLOR_STATUS["COMS_CL"]
+local function luapadSetChatDraw(sTxt, sKey, bSrv)
+  local sSrc = (bSrv and "COMS_SV" or "COMS_CL")
+  local cBas = COLOR_STATUS[sSrc] or color_white
   local cDrw = COLOR_STATUS[sKey] or color_white
-  chat.AddText(cBas, "["..GLOB_CONFIG.ADDONN[1].."] ", cDrw, sMsg)
+  chat.AddText(cBas, GLOB_CONFIG.ADDONN[1]..": ", cDrw, sTxt)
 end
 
 --[[
@@ -571,7 +572,7 @@ end
 --[[
  * Populates the status bar with the popper message
  * The message alpha is fading until it disappears
- * sFmt > Message format. All substitutions are strings
+ * sFmt > Base message. Either phrase key or direct
  * sKey > Color key from the status table
  * ...  > The values that match the format string
 ]]
@@ -581,10 +582,11 @@ function luapad.SetStatus(sFmt, sKey, ...)
     local cDrw = COLOR_STATUS[sKey]
     if(not cDrw) then return end -- Unknown status key
     local pB = luapad.Statusbar -- Phrase key or plain text
-    local sTxt = language.GetPhrase(tostring(sFmt or ""))
+    local bFor = (select("#", ...) > 0) -- Are there varargs
+    local sFmt = language.GetPhrase(tostring(sFmt or ""))
+    local sTxt = (bFor and sFmt:format(getString(...)) or sFmt)
     -- Proceed with drawing in case the panel is visible
     if(luapadIsVisible(pB)) then
-      local bFor = (select("#", ...) > 0)
       local tD = GLOB_CONFIG.DELIMS
       local tP = GLOB_CONFIG.PRESND
       local tE = tD.S:Explode(sKey)
@@ -597,7 +599,7 @@ function luapad.SetStatus(sFmt, sKey, ...)
       pB:Clear(); if(timer.Exists(sI)) then timer.Remove(sI) end
       -- Create a label item to hold the message
       local pLab = vgui.Create("DLabel", pB)
-      pLab:SetText(bFor and sTxt:format(getString(...)) or sTxt)
+      pLab:SetText(sTxt) -- Apply the text message on the status label
       pLab:SetTextColor(Color(cDrw.r, cDrw.g, cDrw.b, cDrw.a)) -- Own copy
       pLab:SizeToContents() -- Stretch to fit the contents
       pLab:SetMouseInputEnabled(true) -- DLabel ignores the mouse by default
@@ -694,15 +696,15 @@ function luapad.SetStatus(sFmt, sKey, ...)
         surface.PlaySound(tS[math.random(1, nS)])
       end
     else -- Application panel is not present use console
-      luapad.SetConsole(sTxt, sKey, ...) -- Translated, SetConsole does not translate
+      luapadSetChatDraw(sTxt, sKey) -- Translated, SetConsole does not translate
     end
   else -- Server sends the key and the arguments. The client translates
     local oUsr = select(1, ...)
     if(not IsValid(oUsr)) then return end
     if(not oUsr:IsPlayer()) then return end
-    local sP = GLOB_CONFIG.ADDONN[2]
-    net.Start(sP..".StatusCallback")
-    net.WriteString(tostring(sFmt or ""))
+    local sP = GLOB_CONFIG.ADDONN[2] -- First vararg is player
+    net.Start(sP..".StatusCallback") -- Message indentifier
+    net.WriteString(tostring(sFmt or "")) -- Normalize format
     net.WriteString(sKey) -- Everything after the player
     luapadWriteArgs(select(2, ...))
     net.Send(oUsr)
@@ -712,27 +714,28 @@ end
 --[[
  * Global shared function to show a colored message in the chat
  * Works from both realms. Same arguments as other outputs
- * pUser > The player to receive the message (ignored on the client)
- * sFmt  > Message format. All substitutions are strings
- * sKey  > Color key from the status table
- * ...   > The values that match the format string
+ * oUsr > The player to receive the message (ignored on the client)
+ * sFmt > Message format. All substitutions are strings
+ * sKey > Color key from the status table
+ * ...  > The values that match the format string
 ]]
-function luapad.SetChat(pUser, sFmt, sKey, ...)
+function luapad.SetChat(oUsr, sFmt, sKey, ...)
   if(not sKey) then return end
   local cDrw = COLOR_STATUS[sKey]
   if(not cDrw) then return end
-  local sFmt = tostring(sFmt or "")
-  if(SERVER) then -- Send the key and the arguments. The client translates
-    if(not IsValid(pUser)) then return end
+  if(CLIENT) then -- The prefix is added by the chat draw routine
+    local sFmt = language.GetPhrase(tostring(sFmt or ""))
+    local bFor = (select("#", ...) > 0)
+    local sTxt = (bFor and sFmt:format(getString(...)) or sFmt)
+    luapadSetChatDraw(sTxt, sKey)
+  else -- Send the key and the arguments. The client translates
+    if(not IsValid(oUsr)) then return end
+    if(not oUsr:IsPlayer()) then return end
     net.Start(GLOB_CONFIG.ADDONN[2]..".ChatText")
-    net.WriteString(sFmt)
+    net.WriteString(tostring(sFmt or ""))
     net.WriteString(sKey)
     luapadWriteArgs(...)
-    net.Send(pUser)
-  else -- The prefix is added by the chat draw routine
-    local sFmt = language.GetPhrase(sFmt)
-    local bFor = (select("#", ...) > 0)
-    luapadSetChatDraw(sKey, bFor and sFmt:format(getString(...)) or sFmt)
+    net.Send(oUsr)
   end
 end
 
