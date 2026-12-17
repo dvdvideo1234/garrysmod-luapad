@@ -580,8 +580,8 @@ function luapad.SetStatus(sFmt, sKey, ...)
     if(not sKey) then return end
     local cDrw = COLOR_STATUS[sKey]
     if(not cDrw) then return end -- Unknown status key
-    local pB = luapad.Statusbar
-    local sTxt = language.GetPhrase(tostring(sFmt or "")) -- Phrase key or plain text
+    local pB = luapad.Statusbar -- Phrase key or plain text
+    local sTxt = language.GetPhrase(tostring(sFmt or ""))
     -- Proceed with drawing in case the panel is visible
     if(luapadIsVisible(pB)) then
       local bFor = (select("#", ...) > 0)
@@ -632,6 +632,19 @@ function luapad.SetStatus(sFmt, sKey, ...)
         local sV = (self.bPin and "off" or "on")
         return language.GetPhrase(sK:format(sV))
       end
+      -- Hover: pause the fade while the cursor is on the label
+      function pLab:OnCursorEntered()
+        self.bHover = true
+        self:RestoreAlpha(); self:UpdateTimer()
+      end
+      function pLab:OnCursorExited()
+        self.bHover = false; self:UpdateTimer()
+      end
+      -- The label owns its timer and menu and cleans them up however it gets removed
+      function pLab:OnRemove()
+        self:TimeRemove()
+        if(IsValid(self.pMenu)) then self.pMenu:Remove() end
+      end
       -- Left click: pin / unpin
       function pLab:DoClick()
         if(not IsValid(self)) then return end
@@ -662,19 +675,6 @@ function luapad.SetStatus(sFmt, sKey, ...)
           self.bMenu = false; self:UpdateTimer()
         end
         pMenu:Open()
-      end
-      -- Hover: pause the fade while the cursor is on the label
-      function pLab:OnCursorEntered()
-        self.bHover = true
-        self:RestoreAlpha(); self:UpdateTimer()
-      end
-      function pLab:OnCursorExited()
-        self.bHover = false; self:UpdateTimer()
-      end
-      -- The label owns its timer and menu and cleans them up however it gets removed
-      function pLab:OnRemove()
-        self:TimeRemove()
-        if(IsValid(self.pMenu)) then self.pMenu:Remove() end
       end
       -- Fire the timer up so the color can fade
       timer.Create(sI, nC, 0,
