@@ -14,7 +14,7 @@ full localization. Code execution stays restricted to the people who should have
  * Multi-tab editor that remembers its open tabs, the active tab and every per-tab setting between sessions
  * Lua syntax highlighting built from the live game. Global functions, libraries, enumerations and meta-tables are detected automatically
  * Syntax token cache rebuilt after a configurable number of days, or on demand with `luapad_syntax_reload`
- * Bundled [**Hack**][ref-font-hack] monospace font in six sizes (`Ctrl` + mouse wheel to zoom)
+ * Bundled [**JetBrains Mono NL**][ref-font-web] monospace font in six sizes (`Ctrl` + mouse wheel to zoom)
  * Word wrap, real tabs or spaces, adjustable tab size and an auto-fitting line number gutter
  * Show paragraph mode that draws spaces, tabs and line endings
  * Unlimited undo and redo for every edit, including trimming and case changes
@@ -97,7 +97,7 @@ Found a bug or have a suggestion? [Report an issue here](https://github.com/dvdv
  * Original Luapad by **DarKSunrise** aka Assassini, ported to GMod 13 by **SparkZ**
  * Editor based on the Wire Expression 2 editor by Andreas "Syranide" Svensson
  * Icons: [Silk icon set by Mark James][ref-icon-link] (CC BY 2.5)
- * Font: [Hack by Source Foundry][ref-font-hack] (MIT / Bitstream Vera License)
+ * Font: [JetBrains Mono NL by JetBrains][ref-font-web] (Fee License with credit)
 
 ### License disclaimer
 
@@ -119,5 +119,5 @@ If you like what I do and want to support me: [paypal.me/DeyanVasilev](https://p
 [ref-screenshot]: https://raw.githubusercontent.com/dvdvideo1234/garrysmod-luapad/refs/heads/optimize/data/luapad/tools/pictures/screenshot.jpg
 [ref-context]: https://raw.githubusercontent.com/dvdvideo1234/garrysmod-luapad/refs/heads/optimize/data/luapad/tools/pictures/menu.gif
 [ref-zip-rel]: https://github.com/dvdvideo1234/garrysmod-luapad/archive/optimize.zip
-[ref-font-hack]: https://github.com/source-foundry/Hack
+[ref-font-web]: https://www.jetbrains.com/lp/mono/#intro
 [ref-icon-link]: https://heyter.github.io/js-famfamfam-search/

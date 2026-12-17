@@ -118,7 +118,7 @@ local TOKEN_CLASSIFY = {
     -- Operators with three characters
     ["..."] = true -- Varargs
   },
-  SKP = {E = "%s+", A = ".*$", W = "^%w$"}, -- Skip characters
+  SKP = {E = "%s+", A = ".*$", W = "^[%w_]$"}, -- Skip characters
   OSE = {W = "\r\n", L = "\n", M = "\r"}, -- System EOLs
   EOL = {E = "[\r\n]+", I = "\n", N = "\r\n?"}, -- General pattern for splitting
   URL = "https?://[^%s<>\"']+%.[^%s<>\"']+", -- URL pattern matching
@@ -146,7 +146,7 @@ local TOKEN_CLASSIFY = {
 -- Create fonts
 local FONT_SIZE = {
   ID = 2, -- Default font index
-  Base = "Hack", -- Base
+  Base = "JetBrains Mono NL", -- Base
   Form = "%s%s%d", -- Name pattern
   Name = "LuapadCode", -- Base name
   Size = {12, 16, 20, 24, 28, 32}
@@ -264,6 +264,63 @@ function PANEL:ConvertCase(bU)
   if(sN == sO) then return end -- Nothing changed so keep the undo stack clean
   self:SetSelection(sN)
   self.Caret, self.Start = tC, tS -- Keep the same selection and direction
+  self:ScrollCaret()
+end
+
+--[[
+ * Sorts lines alphabetically, ignoring case (ties keep a stable order)
+ * With a selection only the rows it touches are sorted, otherwise all rows
+ * The trailing empty row kept by the editor is not sorted
+ * Registers as one undo step. The row count does not change,
+ * so the bookmarks stay on their row numbers
+ * bD > Sort descending (Z-A), otherwise ascending (A-Z)
+]]
+function PANEL:SortLines(bD)
+  local tR = self:GetTable().Rows
+  if(not istable(tR)) then return end
+  local nR = self:GetRownum()
+  local iS, iE = 1, nR
+  if(self:HasSelection()) then
+    local tA, tB = self:MakeSelection(self:Selection())
+    iS, iE = tA[1], tB[1]
+    -- A selection ending at the start of a row does not include that row
+    if(tB[2] == 1 and iE > iS) then iE = iE - 1 end
+  end
+  -- Keep the trailing empty row at the bottom
+  if(iE == nR and iE > iS and tR[iE] == "") then iE = iE - 1 end
+  if(iE <= iS) then return end -- Nothing to sort
+
+  local tN = {} -- Rows with their original index for a stable sort
+  for iR = iS, iE do table.insert(tN, {tR[iR], string.lower(tR[iR]), iR}) end
+  table.sort(tN, function(u, v)
+    if(u[2] ~= v[2]) then
+      if(bD) then return u[2] > v[2] end
+      return u[2] < v[2]
+    end -- Same text ignoring case
+    if(u[1] ~= v[1]) then
+      if(bD) then return u[1] > v[1] end
+      return u[1] < v[1]
+    end -- Identical rows keep their order
+    return u[3] < v[3]
+  end)
+
+  local tL, bC = {}, false
+  for iD = 1, #tN do
+    tL[iD] = tN[iD][1]
+    if(tL[iD] ~= tR[iS + iD - 1]) then bC = true end
+  end -- Already sorted so keep the undo stack clean
+  if(not bC) then return end
+
+  local tC = self:CopyPosition(self.Caret)
+  local tA = {{iS, 1}, {iE, string.len(tR[iE]) + 1}}
+  self:SetArea(tA, table.concat(tL, TOKEN_CLASSIFY.EOL.I))
+
+  -- Select the sorted block
+  self.Start = {iS, 1}
+  self.Caret = {iE, string.len(tR[iE]) + 1}
+  -- Undo returns the caret to where it was before the sort
+  local tU = self.Undo[#self.Undo]
+  if(tU) then tU[3], tU[4] = tC, self:CopyPosition(self.Caret) end
   self:ScrollCaret()
 end
 
@@ -565,7 +622,8 @@ function PANEL:BuildWrap(line, wide)
     if (cell > 0 and pos > seg and (vis + cell - svis) > wide) then
       local cut = ((brk and brk > seg and brk <= pos) and brk or pos)
       seg, svis, brk = cut, tA[cut], nil
-      tS[#tS + 1], tV[#tV + 1] = seg, svis
+      table.insert(tS, seg)
+      table.insert(tV, svis)
     else -- The character fits in the segment
       vis = vis + cell
       if (byte == 32 or byte == 9) then brk = pos + 1 end
@@ -593,7 +651,8 @@ function PANEL:UpdateWrap()
     local tC = (tN[sL] or tO[sL] or self:BuildWrap(sL, nW))
     tN[sL], tF[iR] = tC, (#tR + 1)
     for iK = 1, #tC.S do
-      tR[#tR + 1], tG[#tG + 1] = iR, iK
+      table.insert(tR, iR)
+      table.insert(tG, iK)
     end
   end
   self.WrapCache, self.WrapSize, self.WrapTabs = tN, nW, nT
@@ -1034,19 +1093,30 @@ function PANEL:OnMousePressed(code)
         luapad.OpenSearch(self:GetSelection())
       end):SetImage(luapad.ToIcon("find"))
     end
+    pMenu:AddSpacer()
     -- Change the case of the selection
     if (self:HasSelection()) then
-      pMenu:AddSpacer()
-      pMenu:AddOption(language.GetPhrase("luapad.editor.lowercase"), function()
+      local pCase, oCase = pMenu:AddSubMenu(language.GetPhrase("luapad.editor.casing"))
+      oCase:SetImage(luapad.ToIcon("text_smallcaps"))
+      pCase:AddOption(language.GetPhrase("luapad.editor.casing.lower"), function()
         self:ConvertCase(false)
       end):SetImage(luapad.ToIcon("text_lowercase"))
-      pMenu:AddOption(language.GetPhrase("luapad.editor.uppercase"), function()
+      pCase:AddOption(language.GetPhrase("luapad.editor.casing.upper"), function()
         self:ConvertCase(true)
       end):SetImage(luapad.ToIcon("text_uppercase"))
     end
+    -- Sort the selected rows, or the whole document without a selection
+    local pSort, oSort = pMenu:AddSubMenu(language.GetPhrase("luapad.editor.sort.lines"))
+    oSort:SetImage(luapad.ToIcon("text_list_bullets"))
+    pSort:AddOption(language.GetPhrase("luapad.editor.sort.az"), function()
+      self:SortLines(false)
+    end):SetImage(luapad.ToIcon("arrow_down"))
+    pSort:AddOption(language.GetPhrase("luapad.editor.sort.za"), function()
+      self:SortLines(true)
+    end):SetImage(luapad.ToIcon("arrow_up"))
     -- Mark all contents
     pMenu:AddSpacer()
-    pMenu:AddOption(language.GetPhrase("luapad.editor.selectall"), function()
+    pMenu:AddOption(language.GetPhrase("luapad.editor.select.all"), function()
       self:SelectAll()
     end):SetImage(luapad.ToIcon("pencil"))
     -- Try to follow the selection as link

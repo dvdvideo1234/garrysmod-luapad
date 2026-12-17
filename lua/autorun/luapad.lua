@@ -565,7 +565,6 @@ function luapad.SetConsole(sFmt, sKey, ...)
   local sMsg = bFor and sFmt:format(getString(...)) or sFmt
   cTmc.r, cTmc.g = cDrw.r, cDrw.g
   cTmc.b, cTmc.a = cDrw.b, cDrw.a
-
   MsgC(cTmc, sDes..sMsg.."\n")
 end
 
@@ -580,34 +579,103 @@ function luapad.SetStatus(sFmt, sKey, ...)
   if(CLIENT) then
     if(not sKey) then return end
     local cDrw = COLOR_STATUS[sKey]
-    if(not cDrw) then return end -- Phrase key or plain text
-    local pB = luapad.Statusbar
-    local cTmc = COLOR_STATUS["#TEMCO#"]
-    local bFor = (select("#", ...) > 0)
-    local sFmt = language.GetPhrase(tostring(sFmt or ""))
-    local sMsg = bFor and sFmt:format(getString(...)) or sFmt
+    if(not cDrw) then return end -- Unknown status key
+    local pB = luapad.Statusbar -- Phrase key or plain text
+    local sTxt = language.GetPhrase(tostring(sFmt or ""))
     -- Proceed with drawing in case the panel is visible
     if(luapadIsVisible(pB)) then
+      local bFor = (select("#", ...) > 0)
       local tD = GLOB_CONFIG.DELIMS
       local tP = GLOB_CONFIG.PRESND
       local tE = tD.S:Explode(sKey)
       local tS = (tP[tE[2]] or tP["OK"])
       local nT, nS, nC = VAR_STM:GetFloat(), #tS, 0.01
-      local sI = GLOB_CONFIG.ADDONN[2]..".Statusbar.Fade"
       local nF = math.max(((nT > 0) and ((255 * nC) / nT) or 0), 0)
       if(nF == 0) then return end -- Status message disabled
-      -- Use the temporary color. Internal is just reference assign
-      -- Shared color object is intentional as the label is removed
-      -- When the label is removed all internals are garbage collected
-      cTmc.r, cTmc.g = cDrw.r, cDrw.g
-      cTmc.b, cTmc.a = cDrw.b, cDrw.a
-      -- Remove the timer in case it is present
-      timer.Remove(sI); pB:Clear()
+      local sI = GLOB_CONFIG.ADDONN[2]..".Statusbar.Fade"
+      -- Drop the old label. It removes its own timer and menu via OnRemove
+      pB:Clear(); if(timer.Exists(sI)) then timer.Remove(sI) end
       -- Create a label item to hold the message
       local pLab = vgui.Create("DLabel", pB)
-      pLab:SetText(sMsg)
-      pLab:SetTextColor(cTmc) -- Reference assignment
-      pLab:SizeToContents()
+      pLab:SetText(bFor and sTxt:format(getString(...)) or sTxt)
+      pLab:SetTextColor(Color(cDrw.r, cDrw.g, cDrw.b, cDrw.a)) -- Own copy
+      pLab:SizeToContents() -- Stretch to fit the contents
+      pLab:SetMouseInputEnabled(true) -- DLabel ignores the mouse by default
+      pLab:SetCursor("hand") -- Show that the label is clickable
+      pLab:SetTooltip(language.GetPhrase("luapad.status.info"))
+      function pLab:RestoreAlpha()
+        local cBar = self:GetTextColor()
+        if(not cBar) then return end
+        cBar.a = cDrw.a; self:SetTextColor(cBar)
+      end
+      function pLab:TimePause()
+        if(timer.Exists(sI)) then timer.Pause(sI) end
+      end
+      function pLab:TimeResume()
+        if(timer.Exists(sI)) then timer.UnPause(sI) end
+      end
+      function pLab:TimeRemove()
+        if(timer.Exists(sI)) then timer.Remove(sI) end
+      end
+      -- Single place that decides whether the fade runs
+      function pLab:UpdateTimer()
+        local bP = (self.bPin or self.bMenu or self.bHover)
+        if(bP) then self:TimePause() else self:TimeResume() end
+      end
+      function pLab:SetPinned(bPin)
+        self.bPin = bPin
+        if(bPin) then self:RestoreAlpha() end
+        self:UpdateTimer()
+      end
+      function pLab:GetPinName()
+        local sK = "luapad.status.pin_%s"
+        local sV = (self.bPin and "off" or "on")
+        return language.GetPhrase(sK:format(sV))
+      end
+      -- Hover: pause the fade while the cursor is on the label
+      function pLab:OnCursorEntered()
+        self.bHover = true
+        self:RestoreAlpha(); self:UpdateTimer()
+      end
+      function pLab:OnCursorExited()
+        self.bHover = false; self:UpdateTimer()
+      end
+      -- The label owns its timer and menu and cleans them up however it gets removed
+      function pLab:OnRemove()
+        self:TimeRemove()
+        if(IsValid(self.pMenu)) then self.pMenu:Remove() end
+      end
+      -- Left click: pin / unpin
+      function pLab:DoClick()
+        if(not IsValid(self)) then return end
+        self:SetPinned(not self.bPin)
+      end
+      -- Right click: context menu
+      function pLab:DoRightClick()
+        if(not IsValid(self)) then return end
+        self.bMenu = true; self:UpdateTimer()
+        local pMenu = DermaMenu()
+        if(not IsValid(pMenu)) then self:Remove(); return end
+        self.pMenu = pMenu -- Owned menu, closed when the label goes away
+        pMenu:AddOption(language.GetPhrase("luapad.status.copy"), function()
+          if(IsValid(self)) then SetClipboardText(self:GetText()) end
+        end):SetIcon(luapad.ToIcon("page_copy"))
+        pMenu:AddOption(language.GetPhrase("luapad.status.console"), function()
+          if(IsValid(self)) then luapad.SetConsole(self:GetText(), sKey) end
+        end):SetIcon(luapad.ToIcon("application_xp_terminal"))
+        pMenu:AddSpacer()
+        pMenu:AddOption(self:GetPinName(), function()
+          if(IsValid(self)) then self:SetPinned(not self.bPin) end
+        end):SetIcon(luapad.ToIcon("pin"))
+        pMenu:AddOption(language.GetPhrase("luapad.status.clear"), function()
+          if(IsValid(self)) then self:Remove() end -- OnRemove kills the timer
+        end):SetIcon(luapad.ToIcon("cross"))
+        -- Menu closed: drop the menu reason and let UpdateTimer decide
+        pMenu.OnRemove = function()
+          self.bMenu = false; self:UpdateTimer()
+        end
+        pMenu:Open()
+      end
       -- Fire the timer up so the color can fade
       timer.Create(sI, nC, 0,
         function() -- Remove timer when label is invalid
@@ -616,18 +684,17 @@ function luapad.SetStatus(sFmt, sKey, ...)
           cBar.a = math.Clamp(cBar.a - nF, 0, 255)
           pLab:SetTextColor(cBar)
           -- Increase robustness of float arithmetic
-          if (cBar.a <= 0) then timer.Remove(sI)
-            if(IsValid(pLab)) then pLab:Remove() end
+          if(cBar.a <= 0) then
+            timer.Remove(sI) -- Stop now, panel removal is deferred
+            pLab:Remove()
           end
         end)
-      -- Add out new label
-      pB:Add(pLab)
       -- https://wiki.facepunch.com/gmod/HL2_Sound_List
       if(nS > 0) then -- Play a custom random sound
         surface.PlaySound(tS[math.random(1, nS)])
       end
     else -- Application panel is not present use console
-      luapad.SetConsole(sFmt, sKey, ...)
+      luapad.SetConsole(sTxt, sKey, ...) -- Translated, SetConsole does not translate
     end
   else -- Server sends the key and the arguments. The client translates
     local oUsr = select(1, ...)
@@ -684,7 +751,7 @@ local function luapadSetSyntaxGlobals(bForce)
   -- In-memory buffer with the same Write method as a file handle
   local fS = {Write = function(self, row) table.insert(self, tostring(row or "")) end}
 
-  local bS, sE = pcall(function()
+  local bS, sE = xpcall(function()
     -- Allocate placeholders for registry elements
     local tMeta, tEnum, tPass = {}, {}, {}
     local tX = FMSYNTAX_HILIGHT.X -- Terminate recurs early
@@ -812,7 +879,7 @@ local function luapadSetSyntaxGlobals(bForce)
     local sT = "luapad.SetConsole(%s, %s, %s)\n"
     fS:Write("-- Write a console message for the imported syntax\n")
     fS:Write(sT:format(sF, sC, sP))
-  end)
+  end, debug.traceback)
 
   if(not bS) then -- The old file on disk is untouched
     luapad.SetConsole("Syntax generation failed: %s", "STAT_ER", sE)
@@ -850,7 +917,7 @@ local function luapadLoadSyntax(sR)
     luapad.SetConsole("Syntax compile error: %s", "STAT_ER", fC); return false end
   luapad._sG = luapad._sG or {} -- Get a reference to the current highlight
   setfenv(fC, {luapad = {_sG = luapad._sG, SetConsole = luapad.SetConsole}})
-  local bS, sE = pcall(fC); if(not bS) then -- Run the custom highlight code
+  local bS, sE = xpcall(fC, debug.traceback); if(not bS) then -- Run the custom highlight code
     luapad.SetConsole("Syntax runtime error: %s", "STAT_ER", sE); return false
   end; return true
 end
@@ -865,7 +932,7 @@ local function luapadSyntaxInit(pPly, sCmd, tArg)
   -- Drop stale tokens. Keep the table reference the editor may hold
   if(luapad._sG) then table.Empty(luapad._sG) end
   luapadSetSyntaxGlobals(bForce) -- Client tokens, generated after everything has loaded
-  if(luapadLoadSyntax("cl")) then -- Try to lod the client generated tokens
+  if(luapadLoadSyntax("cl")) then -- Try to load the client generated tokens
     luapadLoadSyntax("sv") -- Present only in SP or on a listen server host
   else -- Client tokens environment file is missing. Load the addon fallback
     include(GLOB_CONFIG.DATADR[2].."syntax_globals.lua") -- Shipped tokens fallback
@@ -1350,7 +1417,7 @@ function luapad.Toggle()
   luapad.Frame:SetTitle(GLOB_CONFIG.ADDONN[1])
   luapad.Frame:SetVisible(true)
   luapad.Frame:ShowCloseButton(true)
-  luapad.Frame:SetIcon(luapad.ToIcon("application_osx_terminal"))
+  luapad.Frame:SetIcon(luapad.ToIcon("application_xp_terminal"))
   function luapad.Frame:CloseSettings()
     -- Remove the open settings for user
     if(IsValid(luapad.UserSetting)) then
@@ -1565,25 +1632,25 @@ function luapad.AddToolbarItem(vTip, sIco, actL, actR, actM, actD)
   -- Do not pass the button reference here unless the button must be changed
   if(actL) then
     function pBut:DoClick()
-      local bS, sE = pcall(actL); if(not bS) then
+      local bS, sE = xpcall(actL, debug.traceback); if(not bS) then
         luapad.SetStatus("luapad.toolbar.lclick_err", "STAT_ER", pBut:GetTooltip(), sE) end
     end
   end
   if(actR) then
     function pBut:DoRightClick()
-      local bS, sE = pcall(actR); if(not bS) then
+      local bS, sE = xpcall(actR, debug.traceback); if(not bS) then
         luapad.SetStatus("luapad.toolbar.rclick_err", "STAT_ER", pBut:GetTooltip(), sE) end
     end
   end
   if(actM) then
     function pBut:DoMiddleClick()
-      local bS, sE = pcall(actM); if(not bS) then
+      local bS, sE = xpcall(actM, debug.traceback); if(not bS) then
         luapad.SetStatus("luapad.toolbar.mclick_err", "STAT_ER", pBut:GetTooltip(), sE) end
     end
   end
   if(actD) then
     function pBut:DoDoubleClick()
-      local bS, sE = pcall(actD); if(not bS) then
+      local bS, sE = xpcall(actD, debug.traceback); if(not bS) then
         luapad.SetStatus("luapad.toolbar.dclick_err", "STAT_ER", pBut:GetTooltip(), sE) end
     end
   end
@@ -1864,29 +1931,44 @@ end
  * sI   > Icon name from `icon16/` without extension
  *        Empty restores the icon associated with the file extension
  * sD   > Forced default icon when provided
+ * bC   > Force clear the icon instead of defaulting it
 ]]
-function luapad.SetTabIcon(vTre, sI, sD)
+function luapad.SetTabIcon(vTre, sI, sD, bC)
   if(SERVER) then return end
   local pS = luapad.PropertySheet
   if(not IsValid(pS)) then return end
   local pT = pS:GetTabSwitch(vTre)
   if(not IsValid(pT)) then return end
   local tS = pT:GetStreamInfo()
-  local sI = tostring(sI or ""):Trim():lower()
-  if(not luapad.IsHere(sI)) then -- Back to the file extension icon
-    local sE = string.GetExtensionFromFilename(tS.Name)
-    local tE = (luapad.IsHere(sE) and ENABLE_EXTENS[sE:lower()] or nil)
-    tS.Icon = luapad.GetIcon(tE and tE.Icon or nil, sD)
-    luapad.SetStatus("luapad.tabs.icon_clear", "STAT_OK", tS.Name, tS.Icon)
-  else -- The icon must be an existing file name
-    local sV, bV = luapad.GetIcon(sI, sD)
-    if(not bV) then
-      luapad.SetStatus("luapad.tabs.icon_miss", "STAT_ER", sI); return
-    end
-    tS.Icon = sV
-    luapad.SetStatus("luapad.tabs.icon_set", "STAT_OK", tS.Name, sV)
+  if(not tS) then return end
+  sI = tostring(sI or ""):Trim():lower()
+  if(bC) then -- Remove the icon completely
+    if(IsValid(pT.Image)) then
+      pT.Image:Remove() -- Remove the panel
+      pT.Image = nil -- Assign and empty value
+    end -- Make sure to clear the image panel
+    tS.Icon = "" -- Clear the stream info as well
+    luapad.SetStatus("luapad.tabs.icon_clear", "STAT_OK", tS.Name)
+  else -- The icon has to be changed
+    local sN, sK -- Icon name to look up and status key to report
+    if(luapad.IsHere(sI)) then -- The icon must be an existing file name
+      sN, sK = sI, "luapad.tabs.icon_apply"
+    else -- Back to the file extension icon
+      local sE = string.GetExtensionFromFilename(tS.Name)
+      local tE = luapad.IsHere(sE) and ENABLE_EXTENS[sE:lower()]
+      sN, sK = (tE and tE.Icon), "luapad.tabs.icon_reset"
+    end -- The icon selection method has been applied
+    local sV, bV = luapad.GetIcon(sN, sD); if(not bV) then
+      luapad.SetStatus("luapad.tabs.icon_miss", "STAT_ER", tostring(sN or sD)); return
+    end -- Store the current icon in the stream
+    tS.Icon = sV -- Make sure to update stream info
+    if(not IsValid(pT.Image)) then
+      pT.Image = vgui.Create("DImage", pT)
+    end -- Apply the icon on the tab
+    pT.Image:SetImage(luapad.ToIcon(sV))
+    pT.Image:SizeToContents()
+    luapad.SetStatus(sK, "STAT_OK", tS.Name, sV)
   end
-  pT:SetImage(luapad.ToIcon(tS.Icon))
   pT:InvalidateLayout()
   pS:InvalidateLayout()
 end
@@ -1955,6 +2037,9 @@ local function luapadAttachSettingMenu(pMenu, vTre)
       end,
       language.GetPhrase("luapad.dialog.button.reset"), function()
         luapad.SetTabIcon(pT, "") -- Drop the custom icon
+      end,
+      language.GetPhrase("luapad.dialog.button.clear"), function()
+        luapad.SetTabIcon(pT, "", nil, true) -- Drop the custom icon
       end,
       language.GetPhrase("luapad.dialog.button.cancel"))
   end)
