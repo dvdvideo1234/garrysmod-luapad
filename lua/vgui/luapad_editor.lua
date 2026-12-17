@@ -118,7 +118,7 @@ local TOKEN_CLASSIFY = {
     -- Operators with three characters
     ["..."] = true -- Varargs
   },
-  SKP = {E = "%s+", A = ".*$", W = "^%w$"}, -- Skip characters
+  SKP = {E = "%s+", A = ".*$", W = "^[%w_]$"}, -- Skip characters
   OSE = {W = "\r\n", L = "\n", M = "\r"}, -- System EOLs
   EOL = {E = "[\r\n]+", I = "\n", N = "\r\n?"}, -- General pattern for splitting
   URL = "https?://[^%s<>\"']+%.[^%s<>\"']+", -- URL pattern matching
