@@ -14,7 +14,7 @@ Luapad is an in-game scripting environment that lets you write, save and run Lua
  [*] Files outside the data folder open read-only, so game and addon files cannot be overwritten
  [*] Light and dark themes with bold variants, color inversion and themes taken from any installed Derma skin
  [*] Custom themes can be exported to a file and applied to one tab or to all tabs at once ( hold Shift )
- [*] Bundled [b]Hack[/b] monospace font with six sizes ( Ctrl + mouse wheel to zoom )
+ [*] Bundled [b]JetBrains Mono NL[/b] monospace font with six sizes ( Ctrl + mouse wheel to zoom )
  [*] Word wrap, real tabs or spaces, adjustable tab size and auto-fitting line number gutter
  [*] Show paragraph mode that draws spaces, tabs and line endings
  [*] Search with Lua patterns or plain text, forward ( F3 ) and backwards ( Ctrl + F3 )
@@ -62,7 +62,7 @@ Luapad is an in-game scripting environment that lets you write, save and run Lua
  [*] Original Luapad by [b]DarKSunrise[/b] aka Assassini, ported to GMod 13 by [b]SparkZ[/b]
  [*] Editor based on the Wire Expression 2 editor by Andreas "Syranide" Svensson
  [*] Icons: [url=http://www.famfamfam.com/lab/icons/silk/]Silk icon set by Mark James[/url] ( CC BY 2.5 )
- [*] Font: [url=https://github.com/source-foundry/Hack]Hack by Source Foundry[/url] ( MIT / Bitstream Vera License )
+ [*] Font: [url=https://www.jetbrains.com/lp/mono/#intro]JetBrains Mono NL by JetBrains[/url] ( Fee License with credit )
 [/list]
 
 Reuploading and source stealing will not be tolerated !
