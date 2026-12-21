@@ -333,7 +333,7 @@ function PANEL:GetTokenType(vL)
   -- Check the customized addon namespace
   local vT = luapad._sG -- Private namespace
   if (vT ~= nil and vT[sT]) then -- The token exists in this namespace
-    if (luapad.debugmode) then local sS = "luapad._sG"
+    if (luapad.debugsyntax) then local sS = "luapad._sG"
       luapad.SetConsole("Found routine [%s] in %s!", "STAT_OK", sT, sS)
     end
     return vT[sT], sT
@@ -343,7 +343,7 @@ function PANEL:GetTokenType(vL)
     local tL, sL = vL.Src, vL.Nam
     local vT = (istable(tL) and tL[sT] or nil)
     if(vT ~= nil) then -- The token exists in this namespace
-      if (luapad.debugmode) then local sS = tostring(sL or "_LAST_")
+      if (luapad.debugsyntax) then local sS = tostring(sL or "_LAST_")
         luapad.SetConsole("Found routine [%s] in %s!", "STAT_OK", sT, sS)
       end
       return vT, sT
@@ -352,7 +352,7 @@ function PANEL:GetTokenType(vL)
   -- Check the global namespace reference
   vT = _G[sT] -- Index global namespace. Always present
   if(vT ~= nil) then -- The token exists in this namespace
-    if (luapad.debugmode) then local sS = "_G"
+    if (luapad.debugsyntax) then local sS = "_G"
       luapad.SetConsole("Found routine [%s] in %s!", "STAT_OK", sT, sS)
     end
     return vT, sT

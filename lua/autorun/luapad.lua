@@ -19,7 +19,7 @@ local GLOB_CONFIG = {
   FMQUOT = "\"%s\"", -- Format something to put it in double quotes
   PATENM = "^[A-Z_]+$", -- General pattern matching a enumeration key
   PATTKN = "^[a-zA-Z_][a-zA-Z0-9_]*$", -- Key must be a single identifier token
-  DEFICO = {B = "page_white", V = "^[a-z0-9_]+$"}, -- Pattern to be used for icon matching validation
+  ICOFMT = {F = "icon16/%s.png", D = "page_white", V = "^[a-z0-9_]+$"}, -- Icon matching validation
   DELIMS = {V = "|", I = "\t", S = "_", N = "[\r\n]+", R = "\r\n?", L = "\n", T = "[\t\r\n]+"},
   TEMSRC = {N = "!", S = "#", F = "@"}, -- Symbols controlling the theme source
   ADDFON = {B = "resource/fonts/%s", V = "^[a-z0-9_.]+$"}, -- Where should the addon load the fonts
@@ -31,7 +31,6 @@ local GLOB_CONFIG = {
   THMDEF = {"themes/", "default"}, -- Default theme configuration
   VALDFS = {"[%/\\:%*%?\"<>|]", "^([^%.]+)"}, -- File system name validation
   RESNAM = {CON = true, PRN = true, AUX = true, NUL = true}, -- Disabled folder names
-  ICOFMT = "icon16/%s.png", -- Icon path format string
   FMNAME = "untitled%d.txt", -- Untitled new file format string
   MSGCAL = "%s > %s:", -- Used for status messages send across the realms
   FFDRPT = "[%s%s]", -- File format identifier for user messages
@@ -274,7 +273,7 @@ end
 
 -- https://heyter.github.io/js-famfamfam-search/
 function luapad.ToIcon(sIco)
-  return GLOB_CONFIG.ICOFMT:format(tostring(sIco))
+  return GLOB_CONFIG.ICOFMT.F:format(tostring(sIco))
 end
 
 --[[
@@ -297,11 +296,11 @@ end
  * Returns: Usable icon name, whether the passed icon was accepted
 ]]
 function luapad.GetIcon(sIco, sDef)
-  local tC = GLOB_CONFIG.DEFICO
+  local tC = GLOB_CONFIG.ICOFMT
   local sI = tostring(sIco or ""):Trim():lower()
   local bI = (luapad.IsHere(sI) and sI:match(tC.V) ~= nil and
               file.Exists("materials/"..luapad.ToIcon(sI), "GAME"))
-  return (bI and sI or tostring(sDef or tC.B)), bI
+  return (bI and sI or tostring(sDef or tC.D)), bI
 end
 
 --[[
@@ -668,12 +667,13 @@ function luapad.SetStatus(sFmt, sKey, ...)
         pMenu:AddSpacer()
         pMenu:AddOption(self:GetPinName(), function()
           if(IsValid(self)) then self:SetPinned(not self.bPin) end
-        end):SetIcon(luapad.ToIcon("pin"))
+        end):SetIcon(luapad.ToIcon("pencil"))
         pMenu:AddOption(language.GetPhrase("luapad.status.clear"), function()
           if(IsValid(self)) then self:Remove() end -- OnRemove kills the timer
-        end):SetIcon(luapad.ToIcon("cross"))
+        end):SetIcon(luapad.ToIcon("bin_empty"))
         -- Menu closed: drop the menu reason and let UpdateTimer decide
         pMenu.OnRemove = function()
+          if(not IsValid(self)) then return end
           self.bMenu = false; self:UpdateTimer()
         end
         pMenu:Open()
@@ -2031,10 +2031,10 @@ local function luapadAttachSettingMenu(pMenu, vTre)
   pO:SetTooltip(language.GetPhrase("luapad.menu.settings.label.tip"))
   -- Change the tab icon. Empty restores the file extension icon
   pO = pMenu:AddOption(language.GetPhrase("luapad.menu.settings.icon"), function()
-    local tS = pT:GetStreamInfo()
+    local tS, tI = pT:GetStreamInfo(), GLOB_CONFIG.ICOFMT
     luapad.ShowConfirmDialog(
       language.GetPhrase("luapad.dialog.tab.icon"),
-      tS.Icon, -- Prefill with the current icon name
+      luapad.IsHere(tS.Icon) and tostring(tS.Icon) or tI.D,
       language.GetPhrase("luapad.dialog.button.save"), function(sIcon)
         luapad.SetTabIcon(pT, sIcon)
       end,
