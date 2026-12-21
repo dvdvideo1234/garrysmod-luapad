@@ -1,12 +1,14 @@
-This page uses [url=https://steamcommunity.com/comment/Guide/formattinghelp]steam formatting[/url]. I prefer markdown though.
+[img=https://i.imgur.com/2txEPIN.gif][/img]
+
+This page uses [url=https://steamcommunity.com/comment/Guide/formattinghelp]steam formatting[/url]. I prefer markdown, though.
 
 [h1] Description [/h1]
-Luapad is an in-game scripting environment that lets you write, save and run Lua code without leaving Garry's Mod. This advanced version overhauls the original editor with Notepad++ like functionality, multiple tabs, themes and full localization, while keeping code execution restricted to the people who should have it.
+Luapad is an in-game scripting environment that lets you write, save, and run Lua code without leaving Garry's Mod. This advanced version overhauls the original editor with Notepad++ like functionality, multiple tabs, themes, and full localization, while keeping code execution restricted to the people who should have it.
 
 [h1] Feature List [/h1]
 [list]
  [*] Multi-tab editor that remembers its open tabs, the active tab and every per-tab setting between sessions
- [*] Lua syntax highlighting built from the live game: global functions, libraries, enumerations and meta-tables are detected automatically
+ [*] Lua syntax highlighting built from the live game: global functions, libraries, enumerations and metatables are detected automatically
  [*] Syntax token cache is regenerated after a configurable number of days or on demand with [b]luapad_syntax_reload[/b]
  [*] Code execution on the client, on the server, on both ( shared ) or broadcast to every connected client
  [*] Server and broadcast execution are reserved for super-admins and client execution respects [b]sv_allowcslua[/b]
@@ -54,7 +56,7 @@ Luapad is an in-game scripting environment that lets you write, save and run Lua
  [*] Open the editor with the [b]luapad[/b] console command, binding it to a key is recommended
  [*] When you are searching for [url=https://github.com/dvdvideo1234/garrysmod-luapad]the official GIT repository click here[/url]
  [*] When you have problems and you need to [url=https://github.com/dvdvideo1234/garrysmod-luapad/issues]report an issue post it here[/url]
- [*] Some people do not have accounts in GitHub so [url=https://github.com/dvdvideo1234/garrysmod-luapad/archive/main.zip]you can obtain a *.ZIP file[/url]
+ [*] Some people do not have accounts on GitHub, so [url=https://github.com/dvdvideo1234/garrysmod-luapad/archive/main.zip]you can obtain a *.ZIP file[/url]
 [/list]
 
 [h1] Credits [/h1]
@@ -65,8 +67,8 @@ Luapad is an in-game scripting environment that lets you write, save and run Lua
  [*] Font: [url=https://www.jetbrains.com/lp/mono/#intro]JetBrains Mono NL by JetBrains[/url] ( Fee License with credit )
 [/list]
 
-Reuploading and source stealing will not be tolerated !
-Selling it is also out of option, as the open source suggests !
+Reuploading and source stealing will not be tolerated!
+Selling it is also out of the question, as the open source suggests!
 
 If you want to support me and you like what I do:
 
