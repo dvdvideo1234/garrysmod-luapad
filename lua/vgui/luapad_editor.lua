@@ -240,7 +240,6 @@ local function convertWords(sT, fP, sS)
     local eL = string.find(sT, "^%-[%a\128-\255]", iE + 1)
     while(sL and eL) do
       iE = select(2, string.find(sT, TEXT_PATTERN.W, iE + 2))
-      sL = string.find(sT, "^[%a_\128-\255]", iS)
       eL = string.find(sT, "^%-[%a\128-\255]", iE + 1)
     end
     table.insert(tO, string.sub(sT, iP, iS - 1))
