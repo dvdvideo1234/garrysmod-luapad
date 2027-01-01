@@ -38,11 +38,12 @@ local GLOB_CONFIG = {
   KEYMTR = setmetatable({}, {__mode = "k"}), -- Weak keys, no cleanup needed
   PRESND = {OK = "ambient/water/drip%s.wav", WR = "ambient/energy/spark%s.wav", ER = "ambient/energy/zap%s.wav"},
   DATFMT = "%Y-%m-%d %H:%M:%S", -- Date and time general format
-  SRTTAB = { -- Values used for sorting the tabs in menu order. Name and path also arrange the equal ones
-    {Key = "name", Get = function(pT, tS) return (luapad.IsHere(tS.Term) and tS.Term or tS.Name):lower() end},
-    {Key = "path", Get = function(pT, tS) return (tS.Path..tS.Name):lower() end},
-    {Key = "type", Get = function(pT, tS) return (tS.Name:match("%.([^%.]+)$") or ""):lower() end},
-    {Key = "size", Get = function(pT, tS) return pT:GetContents():len() end}
+  SRTTAB = { -- Values used for sorting the tabs. The array part is the menu order
+    "name", "path", "type", "size", -- Name and path also arrange the equal ones
+    ["name"] = function(pT, tS) return (luapad.IsHere(tS.Term) and tS.Term or tS.Name):lower() end,
+    ["path"] = function(pT, tS) return (tS.Path..tS.Name):lower() end,
+    ["type"] = function(pT, tS) return (tS.Name:match("%.([^%.]+)$") or ""):lower() end,
+    ["size"] = function(pT, tS) return pT:GetContents():len() end
   },
   CFLAGS = bit.bor(FCVAR_ARCHIVE, FCVAR_PRINTABLEONLY),
   RFLAGS = bit.bor(FCVAR_ARCHIVE, FCVAR_PRINTABLEONLY, FCVAR_REPLICATED, FCVAR_NOTIFY)
@@ -3418,16 +3419,13 @@ function luapad.SortTabs(sKey, bDesc)
   if(SERVER) then return end
   local pS = luapad.PropertySheet
   if(not IsValid(pS)) then return end
-  local tS, fGet = GLOB_CONFIG.SRTTAB, nil
-  local tI, tV = pS:GetItems(), {}
-  for iD = 1, #tS do
-    if(tS[iD].Key == sKey) then fGet = tS[iD].Get end
-  end
-  if(not fGet or #tI == 0) then return end
+  local tS, tI, tV = GLOB_CONFIG.SRTTAB, pS:GetItems(), {}
+  local fGet = tS[sKey] -- The menu order is not a function
+  if(not isfunction(fGet) or #tI == 0) then return end
   for iD = 1, #tI do
     local pT = tI[iD].Tab; local tN = pT:GetStreamInfo()
     tV[iD] = {Item = tI[iD], ID = iD, Val = fGet(pT, tN),
-      Name = tS[1].Get(pT, tN), Path = tS[2].Get(pT, tN)}
+      Name = tS.name(pT, tN), Path = tS.path(pT, tN)}
   end
   table.sort(tV, function(u, v)
     if(u.Val ~= v.Val) then
@@ -3486,7 +3484,7 @@ function luapad.OpenSortMenu()
   pMenu:SetPos(gui.MousePos())
   local tS = GLOB_CONFIG.SRTTAB
   for iD = 1, #tS do
-    local sKey = tS[iD].Key
+    local sKey = tS[iD]
     local sK = "luapad.menu.sort."..sKey
     pMenu:AddOption(language.GetPhrase(sK..".asc"), function()
       luapad.SortTabs(sKey, false)

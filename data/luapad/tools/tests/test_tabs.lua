@@ -37,7 +37,7 @@ for _, v in ipairs({
   end)
 end
 T.Test("Unknown sorting does nothing", function() local s = Order()
-  luapad.SortTabs("nothing"); luapad.SortTabs(); T.Equal(Order(), s)
+  luapad.SortTabs("nothing"); luapad.SortTabs(); luapad.SortTabs(1); T.Equal(Order(), s)
 end)
 T.Test("Sort menu", function()
   luapad.OpenSortMenu(); T.Equal(#M.Menu.Options, 8)
