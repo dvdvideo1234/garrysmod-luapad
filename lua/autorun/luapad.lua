@@ -853,6 +853,8 @@ local function luapadSetSyntaxGlobals(bForce)
           fS:Write(sI:format(vK))
           fS:Write(sV:format("f"))
           fS:Write("\n")
+          -- A method with the same name must not replace the global function
+          if(iD == 0) then tMeta[vK] = true end
         elseif(istable(vE)) then
           if(not table.IsEmpty(vE) and not tX[vO]) then
             if(bH) then bH = false
@@ -860,6 +862,7 @@ local function luapadSetSyntaxGlobals(bForce)
               fS:Write(sH:format(sB))
               fS:Write("\n")
             end
+            if(iD == 0) then tMeta[vK] = true end -- The same for a library
             exportSyntax(sB..sI:format(vK), vE, iD + 1, vO)
           end
         elseif(string.upper(vK) == vK and vK:match(sP)) then

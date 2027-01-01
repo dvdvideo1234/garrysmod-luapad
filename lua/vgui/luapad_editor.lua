@@ -118,6 +118,9 @@ local TOKEN_CLASSIFY = {
     -- Operators with three characters
     ["..."] = true -- Varargs
   },
+  -- Operators from the list above which access a name and its kind from the syntax list
+  -- The kind in the syntax list is used when the name is not after such an operator
+  IDX = {[":"] = "m", ["."] = "f"}, -- Is this token a method or function call
   SKP = {E = "%s+", A = ".*$", W = "^[%w_]$"}, -- Skip characters
   OSE = {W = "\r\n", L = "\n", M = "\r"}, -- System EOLs
   EOL = {E = "[\r\n]+", I = "\n", N = "\r\n?"}, -- General pattern for splitting
@@ -1692,14 +1695,17 @@ function PANEL:SyntaxColorRowID(row)
   local g_Lifn = TOKEN_CLASSIFY.FNL
   local g_Strm = TOKEN_CLASSIFY.STR
   local g_Opts = TOKEN_CLASSIFY.OPS
+  local g_Indx = TOKEN_CLASSIFY.IDX
   local g_Wurl = TOKEN_CLASSIFY.URL
 
   self:InitColorRowID(row)
 
   local char, last = self:ConsumeChar()
+  local lope = nil -- The operator right before the next token
 
   while self:GetChar() do
-    local token = ""
+    local token, oper = "", lope
+    lope = nil -- Valid only for the current token
     self.Str = ""
 
     self:ConsumeSpan(g_Skip.E)
@@ -1800,7 +1806,7 @@ function PANEL:SyntaxColorRowID(row)
           end
         elseif ((gstr == "e" or not g_Type[tgstr]) and sstr == string.upper(sstr)) then
           token = "code.enumerator" -- Neither function nor table capitalized
-        elseif (gstr == "m") then
+        elseif ((oper and g_Indx[oper] or gstr) == "m") then
           token = "code.metatable"
         else
           token = "code.function"
@@ -1823,7 +1829,7 @@ function PANEL:SyntaxColorRowID(row)
         if(sP) then -- There is a next character
           local bP = g_Opts[sP] -- Multi character
           if(bP and isbool(bP)) then
-            token = "code.operator"
+            token, lope = "code.operator", sP
             self:AdvanceSpan(iC + iS - 1); break
           end -- Multi character operator is found
         end -- Operator is not populated
