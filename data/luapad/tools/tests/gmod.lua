@@ -120,6 +120,8 @@ function DermaMenu() -- The last opened menu is used by the tests
   function M.Menu:AddOption(s, f) local o = vgui.Create("DMenuOption", self)
     o:SetText(s); o.DoClick = f; o.SetImage = function(_, i) o.Image = i end
     table.insert(self.Options, o); return o end
+  function M.Menu:AddSubMenu(s) local o, m = self:AddOption(s), vgui.Create("DMenu", self)
+    m.Options, m.AddOption, m.AddSubMenu, o.Sub = {}, self.AddOption, self.AddSubMenu, m; return m, o end
   return M.Menu end
 
 ---------------- CONTROL ----------------
